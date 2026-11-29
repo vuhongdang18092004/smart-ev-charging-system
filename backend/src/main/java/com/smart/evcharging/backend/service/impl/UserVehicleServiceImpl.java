@@ -1,6 +1,5 @@
 package com.smart.evcharging.backend.service.impl;
 
-import com.smart.evcharging.backend.dto.response.VehicleOptionResponse;
 import com.smart.evcharging.backend.common.constants.DomainValues;
 import com.smart.evcharging.backend.common.constants.ErrorCodes;
 import com.smart.evcharging.backend.common.exception.CustomBusinessException;
@@ -93,8 +92,7 @@ public class UserVehicleServiceImpl implements UserVehicleService {
 
     private static UserVehicleResponse toResponse(UserVehicle vehicle) {
         var model = vehicle.getVehicleInfo();
-        var option = new VehicleOptionResponse(
-                model.getId(), model.getBrand().getId(), model.getModel(), model.getBrand().getName());
+        var option = VehicleInfoResponses.option(model);
         return new UserVehicleResponse(vehicle.getId(), vehicle.getUser().getId(), model.getId(),
                 vehicle.getCreatedAt(), vehicle.getUpdatedAt(), option, vehicle.getName());
     }

@@ -1,13 +1,21 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { Fragment, useCallback, useState } from "react";
 import { BaseInput } from "@/components/base/base-input";
 import { BaseSelect } from "@/components/base/base-select";
 import { COPY } from "@/constants/management";
-import { VEHICLE_INFO_COPY as text } from "@/constants/vehicle-info";
+import {
+  VEHICLE_CONNECTOR_GROUPS,
+  VEHICLE_INFO_COPY as text,
+  VEHICLE_SPEC_FIELDS,
+} from "@/constants/vehicle-info";
 import { WEB_ROLE } from "@/constants/web-auth";
 import { useResource } from "@/hooks/use-resource";
-import { vehicleInfoSchema } from "@/schemas/vehicle-info";
+import {
+  vehicleInfoFormValues,
+  vehicleInfoSchema,
+} from "@/schemas/vehicle-info";
+import { getConnectorTypes } from "@/services/connector-type-service";
 import { getBrands } from "@/services/brand-service";
 import {
   deleteVehicleInfo,
@@ -40,6 +48,26 @@ function VehicleDetail({ id, brand }: { id: string; brand: string }) {
           <dd>{row.battery_kwh}</dd>
           <dt>{text.range}</dt>
           <dd>{row.range_nedc_km}</dd>
+          {VEHICLE_SPEC_FIELDS.map(({ name, label }) => (
+            <Fragment key={name}>
+              <dt>{label}</dt>
+              <dd>{row[name] ?? text.unknown}</dd>
+            </Fragment>
+          ))}
+          <dt>{text.connectors}</dt>
+          <dd className="flex flex-wrap gap-2">
+            {row.connector_types?.length
+              ? row.connector_types.map((connector) => (
+                  <span
+                    className="rounded-full border border-line px-2 py-1 text-sm"
+                    key={connector.id}
+                  >
+                    {connector.name} · {connector.current_type}
+                    {connector.is_active === true ? "" : ` · ${text.inactive}`}
+                  </span>
+                ))
+              : text.unknown}
+          </dd>
         </dl>
       )}
     </>
@@ -48,6 +76,8 @@ function VehicleDetail({ id, brand }: { id: string; brand: string }) {
 
 export function VehicleInfoPage({ user }: { user: WebUser }) {
   const brands = useResource(getBrands);
+  const connectors = useResource(getConnectorTypes);
+  const connectorOptions = connectors.data;
   const [keyword, setKeyword] = useState("");
   const [brandId, setBrandId] = useState("");
   const load = useCallback(
@@ -83,11 +113,11 @@ export function VehicleInfoPage({ user }: { user: WebUser }) {
         </div>
       }
       create={(form) =>
-        saveVehicleInfo(vehicleInfoSchema.parse(Object.fromEntries(form)))
+        saveVehicleInfo(vehicleInfoSchema.parse(vehicleInfoFormValues(form)))
       }
       update={(row, form) =>
         saveVehicleInfo(
-          vehicleInfoSchema.parse(Object.fromEntries(form)),
+          vehicleInfoSchema.parse(vehicleInfoFormValues(form)),
           row.id,
         )
       }
@@ -148,6 +178,70 @@ export function VehicleInfoPage({ user }: { user: WebUser }) {
             min="0"
             required
           />
+          {VEHICLE_SPEC_FIELDS.map(({ name, label, step, max }) => (
+            <BaseInput
+              key={name}
+              name={name}
+              label={label}
+              type="number"
+              step={step}
+              min={step}
+              max={max}
+              defaultValue={row?.[name] ?? ""}
+            />
+          ))}
+          <fieldset className="grid gap-3 rounded-md border border-line p-3">
+            <legend className="px-1 text-sm font-semibold">
+              {text.connectors}
+            </legend>
+            <ResourceFeedback {...connectors} />
+            {connectorOptions && (
+              <>
+                <input
+                  type="hidden"
+                  name="connector_types_loaded"
+                  value="true"
+                />
+                {VEHICLE_CONNECTOR_GROUPS.map((group) => {
+                  const selected = new Set(
+                    row?.connector_types?.map((connector) => connector.id),
+                  );
+                  const options = connectorOptions.filter(
+                    (connector) =>
+                      connector.current_type === group &&
+                      (connector.is_active === true ||
+                        selected.has(connector.id)),
+                  );
+                  return (
+                    <div key={group}>
+                      <p className="text-sm font-semibold">{group}</p>
+                      {options.length ? (
+                        options.map((connector) => (
+                          <label
+                            key={connector.id}
+                            className="flex items-center gap-2 py-1 text-sm"
+                          >
+                            <input
+                              type="checkbox"
+                              name="connector_type_ids"
+                              value={connector.id}
+                              defaultChecked={selected.has(connector.id)}
+                            />
+                            {connector.name} · {connector.code}
+                            {connector.is_active === true
+                              ? ""
+                              : ` · ${text.inactive}`}
+                          </label>
+                        ))
+                      ) : (
+                        <p className="text-sm">{text.unknown}</p>
+                      )}
+                    </div>
+                  );
+                })}
+              </>
+            )}
+          </fieldset>
         </>
       )}
     />

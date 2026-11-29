@@ -11,7 +11,11 @@ import com.smart.evcharging.backend.entity.VehicleInfo;
 import com.smart.evcharging.backend.repository.BrandRepository;
 import com.smart.evcharging.backend.repository.VehicleInfoRepository;
 import com.smart.evcharging.backend.service.VehicleInfoService;
+import com.smart.evcharging.backend.entity.ConnectorType;
+import com.smart.evcharging.backend.repository.ConnectorTypeRepository;
 import java.time.Instant;
+import java.util.HashSet;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.*;
 import org.springframework.http.HttpStatus;
@@ -25,15 +29,17 @@ public class VehicleInfoServiceImpl extends BaseServiceImpl<VehicleInfo, UUID> i
     private final BrandRepository brands;
     private final CatalogOwnership ownership;
     private final UserVehicleRepository userVehicles;
+    private final ConnectorTypeRepository connectorTypes;
 
     public VehicleInfoServiceImpl(VehicleInfoRepository vehicles, BrandRepository brands,
             CatalogOwnership ownership,
-            UserVehicleRepository userVehicles) {
+            UserVehicleRepository userVehicles, ConnectorTypeRepository connectorTypes) {
         super(vehicles);
         this.vehicles = vehicles;
         this.brands = brands;
         this.ownership = ownership;
         this.userVehicles = userVehicles;
+        this.connectorTypes = connectorTypes;
     }
 
     @Override
@@ -47,18 +53,18 @@ public class VehicleInfoServiceImpl extends BaseServiceImpl<VehicleInfo, UUID> i
             }
             return filters;
         }, ordered(pageable));
-        return PaginatedResponse.from(page.map(VehicleInfoServiceImpl::toResponse));
+        return PaginatedResponse.from(page.map(VehicleInfoResponses::detail));
     }
 
     @Override
     public PaginatedResponse<VehicleOptionResponse> options(Pageable pageable) {
         return PaginatedResponse.from(findAll(ordered(pageable))
-                .map(vehicle -> new VehicleOptionResponse(vehicle.getId(), vehicle.getBrand().getId(), vehicle.getModel(), vehicle.getBrand().getName())));
+                .map(VehicleInfoResponses::option));
     }
 
     @Override
     public VehicleInfoResponse detail(UUID id) {
-        return toResponse(findById(id));
+        return VehicleInfoResponses.detail(findById(id));
     }
 
     @Override
@@ -67,7 +73,7 @@ public class VehicleInfoServiceImpl extends BaseServiceImpl<VehicleInfo, UUID> i
         VehicleInfo vehicle = new VehicleInfo();
         vehicle.setCreatedByUserId(ownership.operatorId());
         apply(vehicle, request);
-        return toResponse(vehicles.saveAndFlush(vehicle));
+        return VehicleInfoResponses.detail(vehicles.saveAndFlush(vehicle));
     }
 
     @Override
@@ -77,7 +83,7 @@ public class VehicleInfoServiceImpl extends BaseServiceImpl<VehicleInfo, UUID> i
         ownership.requireOwner(vehicle.getCreatedByUserId());
         apply(vehicle, request);
         vehicles.flush();
-        return toResponse(vehicle);
+        return VehicleInfoResponses.detail(vehicle);
     }
 
     @Override
@@ -88,6 +94,7 @@ public class VehicleInfoServiceImpl extends BaseServiceImpl<VehicleInfo, UUID> i
         if (userVehicles.existsByVehicleInfoIdAndDeletedAtIsNull(id)) {
             throw new CustomBusinessException(ErrorCodes.CONFLICT, HttpStatus.CONFLICT);
         }
+        vehicle.getConnectorTypes().clear();
         vehicle.markDeleted(Instant.now());
     }
 
@@ -102,14 +109,36 @@ public class VehicleInfoServiceImpl extends BaseServiceImpl<VehicleInfo, UUID> i
         vehicle.setModel(request.model().strip());
         vehicle.setBatteryKwh(request.batteryKwh());
         vehicle.setRangeNedcKm(request.rangeNedcKm());
+        vehicle.setConsumptionKwhPerKm(request.consumptionKwhPerKm());
+        vehicle.setAcMaxPowerKw(request.acMaxPowerKw());
+        vehicle.setDcMaxPowerKw(request.dcMaxPowerKw());
+        if (request.connectorTypeIds() != null) {
+            applyConnectorTypes(vehicle, request.connectorTypeIds());
+        }
+    }
+
+    private void applyConnectorTypes(VehicleInfo vehicle, List<UUID> ids) {
+        var uniqueIds = new HashSet<>(ids);
+        if (uniqueIds.size() != ids.size()) throw invalidConnectors();
+
+        List<ConnectorType> selected = connectorTypes.findAllById(uniqueIds);
+        if (selected.size() != uniqueIds.size()) throw invalidConnectors();
+
+        var existingIds = new HashSet<UUID>();
+        vehicle.getConnectorTypes().forEach(connector -> existingIds.add(connector.getId()));
+        if (selected.stream().anyMatch(connector -> !Boolean.TRUE.equals(connector.getActive())
+                && !existingIds.contains(connector.getId()))) throw invalidConnectors();
+
+        vehicle.getConnectorTypes().clear();
+        vehicle.getConnectorTypes().addAll(selected);
+    }
+
+    private static CustomBusinessException invalidConnectors() {
+        return new CustomBusinessException(ErrorCodes.INVALID_VEHICLE_CONNECTORS, HttpStatus.BAD_REQUEST);
     }
 
     private static Pageable ordered(Pageable pageable) {
         return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by("model", "id"));
     }
 
-    private static VehicleInfoResponse toResponse(VehicleInfo vehicle) {
-        return new VehicleInfoResponse(vehicle.getId(), vehicle.getBrand().getId(), vehicle.getModel(),
-                vehicle.getBatteryKwh(), vehicle.getRangeNedcKm(), vehicle.getCreatedAt(), vehicle.getUpdatedAt(), vehicle.getCreatedByUserId());
-    }
 }

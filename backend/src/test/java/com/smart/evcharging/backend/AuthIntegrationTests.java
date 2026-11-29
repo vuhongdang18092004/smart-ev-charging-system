@@ -130,8 +130,14 @@ class AuthIntegrationTests {
             UUID vehicle = jdbc.sql("insert into " + schema + ".user_vehicles(user_id,vehicle_info_id) values(?,?) returning id")
                     .params(driver, model).query(UUID.class).single();
 
-            assertEquals(5, org.flywaydb.core.Flyway.configure().dataSource(isolated).schemas(schema)
+            assertEquals(7, org.flywaydb.core.Flyway.configure().dataSource(isolated).schemas(schema)
                     .load().migrate().migrationsExecuted);
+            assertEquals(4L, jdbc.sql("select count(*) from pg_tables where schemaname=? "
+                    + "and tablename in ('vehicle_connector_types', 'trips', 'route_plans', 'route_stops')")
+                    .param(schema).query(Long.class).single());
+            assertEquals(1L, jdbc.sql("select count(*) from " + schema + ".vehicles_infor where id=? "
+                    + "and consumption_kwh_per_km is null and ac_max_power_kw is null and dc_max_power_kw is null")
+                    .param(model).query(Long.class).single());
             assertEquals(0L, jdbc.sql("select count(*) from pg_tables where schemaname=? "
                     + "and tablename in ('vouchers', 'user_vouchers')").param(schema).query(Long.class).single());
             assertEquals(1L, jdbc.sql("select count(*) from " + schema + ".brands where id=? and created_by_user_id is null")
@@ -215,6 +221,88 @@ class AuthIntegrationTests {
         assertEquals(409, request(model, "DELETE", "", ownerToken));
         assertEquals(204, request(vehicle, "DELETE", "", driver.accessToken()));
         assertEquals(204, request(model, "DELETE", "", ownerToken));
+    }
+
+    @Test
+    void technicalSpecificationsAndConnectorAssociations() throws Exception {
+        AuthSessionResponse operator = fixtureSession("operator");
+        String token = operator.accessToken();
+        AuthSessionResponse driver = fixtureSession("driver");
+        UUID brand = jdbc.sql("insert into brands(name) values(?) returning id")
+                .param("Technical Fixture " + UUID.randomUUID()).query(UUID.class).single();
+        UUID ac = connectorType("AC");
+        UUID dc = connectorType("DC");
+        String catalog = "/api/vehicles-infor";
+        String base = """
+                {"brand_id":"%s","model":"Spec Fixture","battery_kwh":55,"range_nedc_km":300
+                """.formatted(brand).stripTrailing();
+        String specs = ",\"consumption_kwh_per_km\":0.155,\"ac_max_power_kw\":7.40,\"dc_max_power_kw\":100.25";
+        String connectors = ",\"connector_type_ids\":[\"%s\",\"%s\"]".formatted(ac, dc);
+        assertEquals(400, request(catalog, "POST", base + ",\"ac_max_power_kw\":0}", token));
+        assertEquals(400, request(catalog, "POST", base + ",\"consumption_kwh_per_km\":0.1551}", token));
+        assertEquals(400, request(catalog, "POST", base + ",\"dc_max_power_kw\":10000}", token));
+        assertEquals(400, request(catalog, "POST", base + ",\"connector_type_ids\":[\"" + UUID.randomUUID() + "\"]}", token));
+        assertEquals(400, request(catalog, "POST", base + ",\"connector_type_ids\":[\"%s\",\"%s\"]}".formatted(ac, ac), token));
+        assertEquals(201, request(catalog, "POST", base + specs + connectors + "}", token));
+
+        UUID modelId = jdbc.sql("select id from vehicles_infor where brand_id=?").param(brand).query(UUID.class).single();
+        String model = catalog + "/" + modelId;
+        assertEquals(2L, associationCount(modelId));
+        assertTrue(responseBody(catalog + "?brandId=" + brand, token).contains(dc.toString()));
+        String detail = responseBody(model, token);
+        assertTrue(detail.contains(ac.toString()) && detail.contains("\"consumption_kwh_per_km\":0.155"));
+        assertEquals(403, request(model, "PUT", base + specs + "}", driver.accessToken()));
+        assertEquals(201, request("/api/user-vehicles", "POST",
+                "{\"vehicle_info_id\":\"" + modelId + "\"}", driver.accessToken()));
+        assertTrue(responseBody("/api/vehicle-options", driver.accessToken()).contains(dc.toString()));
+        assertTrue(responseBody("/api/user-vehicles", driver.accessToken()).contains(ac.toString()));
+
+        jdbc.sql("update connector_types set is_active=false where id=?").param(dc).update();
+        assertEquals(200, request(model, "PUT", base + specs + connectors + "}", token));
+        assertTrue(responseBody(model, token).contains("\"is_active\":false"));
+        assertEquals(200, request(model, "PUT", base + ",\"dc_max_power_kw\":101.50}", token));
+        assertEquals(2L, associationCount(modelId));
+        assertTrue(responseBody(model, token).contains("\"dc_max_power_kw\":101.50"));
+        assertEquals(200, request(model, "PUT", base + ",\"connector_type_ids\":[]}", token));
+        assertEquals(0L, associationCount(modelId));
+        assertEquals(400, request(model, "PUT", base + connectors + "}", token));
+        String assignAc = base + ",\"connector_type_ids\":[\"" + ac + "\"]}";
+        assertEquals(200, request(model, "PUT", assignAc, token));
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () ->
+                jdbc.sql("insert into vehicle_connector_types(vehicle_id,connector_type_id) values(?,?)")
+                        .params(modelId, ac).update());
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () ->
+                jdbc.sql("insert into vehicle_connector_types(vehicle_id,connector_type_id) values(?,?)")
+                        .params(modelId, UUID.randomUUID()).update());
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () ->
+                jdbc.sql("update vehicles_infor set ac_max_power_kw=-1 where id=?").param(modelId).update());
+        UUID personalId = jdbc.sql("select id from user_vehicles where vehicle_info_id=?").param(modelId).query(UUID.class).single();
+        assertEquals(204, request("/api/user-vehicles/" + personalId, "DELETE", "", driver.accessToken()));
+        assertEquals(204, request(model, "DELETE", "", token));
+        assertEquals(0L, associationCount(modelId));
+        assertEquals(2L, jdbc.sql("select count(*) from connector_types where id in (?,?)")
+                .params(ac, dc).query(Long.class).single());
+    }
+
+    private UUID connectorType(String current) {
+        return jdbc.sql("insert into connector_types(code,name,current_type) values(?,?,?) returning id")
+                .params(UUID.randomUUID().toString().substring(0, 12), "Fixture " + current, current)
+                .query(UUID.class).single();
+    }
+
+    private long associationCount(UUID modelId) {
+        return jdbc.sql("select count(*) from vehicle_connector_types where vehicle_id=?")
+                .param(modelId).query(Long.class).single();
+    }
+
+    private String responseBody(String path, String token) throws Exception {
+        var req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Authorization", "Bearer " + token).GET().build();
+        try (var client = HttpClient.newHttpClient()) {
+            var response = client.send(req, HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, response.statusCode(), response.body());
+            return response.body();
+        }
     }
 
     @Test

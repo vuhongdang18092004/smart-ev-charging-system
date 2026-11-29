@@ -1,3 +1,4 @@
+import { VehicleSpecifications } from '../components/VehicleSpecifications';
 import { useState } from 'react';
 import { Alert, View, StyleSheet } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
@@ -49,6 +50,7 @@ export function VehiclesScreen() {
               ? `${detail.vehicle.vehicle_option.brand_name} ${detail.vehicle.vehicle_option.model}`
               : copy.unavailable}
           </ThemedText>
+          {detail.vehicle.vehicle_option && <VehicleSpecifications model={detail.vehicle.vehicle_option} />}
         </>}
         <BaseButton label={copy.cancel} secondary onPress={() => setDetailId(undefined)} />
       </>}
@@ -82,6 +84,7 @@ export function VehiclesScreen() {
             <BaseButton key={option.id} label={option.model} disabled={busy}
               secondary={form.option !== option.id} onPress={() => setForm({ ...form, option: option.id })} />)}
         </>}
+        {selectedModel && <VehicleSpecifications model={selectedModel} />}
         <BaseInput label={copy.name} value={form.name} editable={!busy}
           maxLength={VEHICLE_NAME_MAX_LENGTH} placeholder={selectedModel?.model ?? copy.namePlaceholder}
           onChangeText={(name) => setForm({ ...form, name })} />

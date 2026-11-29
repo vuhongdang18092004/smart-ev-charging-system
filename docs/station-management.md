@@ -8,7 +8,7 @@ ADMIN quản lý toàn bộ danh mục qua `/api/brands` và `/api/vehicles-info
 
 DRIVER dùng `GET /api/vehicle-options` để chọn mẫu xe và `/api/user-vehicles` để quản lý xe cá nhân. API dùng phiên JWT hiện có và kiểm tra chủ xe theo tài khoản đã xác thực. Xóa xe cá nhân là xóa mềm. V8 thêm tên riêng cho xe cá nhân và điền tên xe cũ từ tên mẫu xe. POST và PUT nhận `name` tối đa 100 ký tự. Khi tạo, bỏ trống để dùng tên mẫu. Khi sửa, bỏ qua trường `name` để giữ tên hiện tại hoặc gửi chuỗi rỗng để dùng lại tên mẫu.
 
-Backend yêu cầu PostgreSQL có schema từ `backend/src/main/resources/db/migration/`. Chạy các migration chưa áp dụng theo thứ tự đến V8 trước khi khởi động. V2 và V3 xóa `user_vehicles` nếu bảng còn tồn tại. V3 thêm thông tin trạm, các bảng media và tính lại điểm từ review hiện có. V4 chuyển tọa độ sang `DOUBLE PRECISION` và tách số lượng cổng cũ thành các bản ghi riêng. Backend sử dụng Hibernate ở chế độ `validate`. Đặt `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME` và `DB_PASSWORD` trong môi trường backend.
+Backend yêu cầu PostgreSQL có schema từ `backend/src/main/resources/db/migration/`. Chạy các migration chưa áp dụng theo thứ tự đến V13 trước khi khởi động. V2 và V3 xóa `user_vehicles` nếu bảng còn tồn tại. V3 thêm thông tin trạm, các bảng media và tính lại điểm từ review hiện có. V4 chuyển tọa độ sang `DOUBLE PRECISION` và tách số lượng cổng cũ thành các bản ghi riêng. Backend sử dụng Hibernate ở chế độ `validate`. Đặt `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME` và `DB_PASSWORD` trong môi trường backend.
 
 Cấu hình tài khoản quản trị bằng `SPRING_SECURITY_USER_NAME` và `SPRING_SECURITY_USER_PASSWORD`. Dùng tài khoản này đăng nhập trên frontend. API quản lý dùng HTTP Basic và cần HTTPS khi triển khai ngoài localhost. Thông tin đăng nhập chỉ được giữ trong bộ nhớ của tab. API tạo operator lưu tài khoản có vai trò `operator` và hồ sơ operator trong cùng transaction, với mật khẩu được băm bằng BCrypt.
 
@@ -33,3 +33,16 @@ WHERE deleted_at IS NULL
 GROUP BY brand_id, lower(btrim(model))
 HAVING count(*) > 1;
 ```
+
+
+## Thông số xe và chuẩn cổng
+
+V12 thêm ba cột tùy chọn vào `vehicles_infor`: `consumption_kwh_per_km`, `ac_max_power_kw`, `dc_max_power_kw`. Bản ghi cũ giữ NULL. `vehicle_connector_types` nối nhiều mẫu xe với nhiều loại đầu sạc qua PK ghép. Chuẩn cổng lấy từ `connector_types`, độc lập với giá trị công suất tối đa.
+
+API danh mục nhận `connector_type_ids`. Khi sửa, bỏ qua trường này để giữ liên kết, hoặc gửi `[]` để xóa danh sách. Kiểu cổng ngừng hoạt động chỉ được giữ nếu đã liên kết với mẫu đó. Các trường thông số kỹ thuật để trống được lưu NULL. Phản hồi danh mục và `vehicle_option` trong gara trả `connector_types` và thông số mới. Danh sách cổng rỗng thể hiện chưa biết khả năng tương thích.
+
+## Schema chuẩn bị cho hành trình
+
+V13 chỉ tạo `trips`, `route_plans` và `route_stops`. `trips` tham chiếu tài khoản và mẫu xe. Kế hoạch tham chiếu chuyến đi, điểm dừng tham chiếu kế hoạch, trạm và cổng. Xóa vật lý chuyến đi sẽ xóa kế hoạch và điểm dừng theo chuỗi CASCADE.
+
+Khi có dữ liệu hành trình, FK từ `route_stops` có thể chặn xóa vật lý cổng. Hai FK của điểm dừng xác nhận sự tồn tại của trạm và cổng riêng biệt. Việc xác nhận cổng thuộc đúng trạm cần được xử lý khi phát triển chức năng ghi điểm dừng.

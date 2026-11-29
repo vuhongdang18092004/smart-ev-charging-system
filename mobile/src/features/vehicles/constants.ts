@@ -1,6 +1,13 @@
 export const VEHICLES_ROUTE = '/vehicles' as const;
 export const VEHICLE_NAME_MAX_LENGTH = 100;
 export const VEHICLE_COPY = {
+  battery: 'Dung lượng pin (kWh)',
+  consumption: 'Mức tiêu thụ điện (kWh/km)',
+  acPower: 'Công suất sạc AC tối đa (kW)',
+  dcPower: 'Công suất sạc DC tối đa (kW)',
+  connectors: 'Chuẩn cổng sạc hỗ trợ',
+  unknown: 'Chưa cập nhật',
+  inactive: 'Ngừng hoạt động',
   title: 'Xe của tôi',
   add: 'Thêm xe',
   detail: 'Chi tiết xe',
