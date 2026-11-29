@@ -1,20 +1,41 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
-import { Stack } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { Inter_400Regular } from '@expo-google-fonts/inter/400Regular';
+import { Inter_600SemiBold } from '@expo-google-fonts/inter/600SemiBold';
+import { Inter_700Bold } from '@expo-google-fonts/inter/700Bold';
+import { useFonts } from 'expo-font';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { Platform } from 'react-native';
 import 'react-native-reanimated';
 
+import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { DRIVER_COPY } from '@/src/constants/driverCopy';
 import { AuthStatusScreen } from '@/src/features/auth/screens/AuthStatusScreen';
 import { VEHICLE_COPY } from '@/src/features/vehicles/constants';
 import { AuthProvider, useAuth } from '@/src/providers/AuthProvider';
 
+function createSessionQueryClient(sessionKey: string) {
+  return new QueryClient({ defaultOptions: { queries: { staleTime: 20_000, retry: false, meta: { sessionKey } } } });
+}
+
+function SessionQueries({ children, sessionKey }: { children: React.ReactNode; sessionKey: string }) {
+  const client = useMemo(() => createSessionQueryClient(sessionKey), [sessionKey]);
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+}
+
 function RootNavigator() {
   const colorScheme = useColorScheme();
+  const baseTheme = colorScheme === 'dark' ? DarkTheme : DefaultTheme;
+  const colors = Colors[colorScheme];
+  const theme = { ...baseTheme, colors: { ...baseTheme.colors, primary: colors.tint, background: colors.background,
+    card: colors.surface, text: colors.text, border: colors.outline } };
   const { state, restore } = useAuth();
 
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+    <ThemeProvider value={theme}>
+      <SessionQueries sessionKey={state.status === 'authenticated' ? state.user.id : 'guest'}>
       {Platform.OS === 'web' ? <AuthStatusScreen web /> : state.status === 'loading' ? <AuthStatusScreen /> :
         state.status === 'error' ? <AuthStatusScreen error={state.error} retry={() => void restore().catch(() => undefined)} /> : (
           <Stack>
@@ -24,15 +45,25 @@ function RootNavigator() {
             <Stack.Protected guard={state.status === 'authenticated'}>
               <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
               <Stack.Screen name="vehicles" options={{ title: VEHICLE_COPY.title }} />
+              <Stack.Screen name="stations/[id]" options={{ title: DRIVER_COPY.stationDetail }} />
+              <Stack.Screen name="news/[slug]" options={{ title: DRIVER_COPY.article }} />
+              <Stack.Screen name="favorites" options={{ title: 'Trạm sạc yêu thích' }} />
+              <Stack.Screen name="station-map" options={{ title: 'Bản đồ trạm sạc' }} />
+              <Stack.Screen name="stations/[id]/feedback" options={({ route }) => ({
+                title: (route.params as { mode?: string } | undefined)?.mode === 'report' ? 'Báo cáo sự cố trạm' : 'Đánh giá trạm sạc',
+              })} />
               <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
             </Stack.Protected>
           </Stack>
         )}
+      </SessionQueries>
       <StatusBar style="auto" />
     </ThemeProvider>
   );
 }
 
 export default function RootLayout() {
+  const [fontsLoaded, fontsError] = useFonts({ Inter_400Regular, Inter_600SemiBold, Inter_700Bold });
+  if (!fontsLoaded && !fontsError) return null;
   return <AuthProvider><RootNavigator /></AuthProvider>;
 }

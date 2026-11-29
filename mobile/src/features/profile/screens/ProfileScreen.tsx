@@ -1,27 +1,52 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
-import { VEHICLE_COPY, VEHICLES_ROUTE } from '@/src/features/vehicles/constants';
+import { StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
+import { Colors } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { BaseButton } from '@/src/components/base/BaseButton';
-import { KeyboardAwareScreen } from '@/src/components/layout/KeyboardAwareScreen';
+import { DriverCard, DriverScreen } from '@/src/components/layout/DriverScreen';
 import { AUTH_COPY } from '@/src/constants/authCopy';
-import { useAuth } from '@/src/providers/AuthProvider';
+import { radius, sizing, spacing } from '@/src/constants/theme';
 import { useAuthForm } from '@/src/features/auth/hooks/useAuthForm';
+import { VEHICLES_ROUTE } from '@/src/features/vehicles/constants';
+import { useAuth } from '@/src/providers/AuthProvider';
 
 export function ProfileScreen() {
   const router = useRouter();
+  const colors = Colors[useColorScheme()];
   const { state, logout } = useAuth();
   const { busy, error, submit } = useAuthForm();
   if (state.status !== 'authenticated') return null;
   return (
-    <KeyboardAwareScreen>
-      <ThemedText type="title">{AUTH_COPY.profile}</ThemedText>
-      <ThemedText type="subtitle">{state.user.name}</ThemedText>
-      <ThemedText>{state.user.email}</ThemedText>
-      <ThemedText>{AUTH_COPY.driver}</ThemedText>
-      <BaseButton label={VEHICLE_COPY.title} onPress={() => router.push(VEHICLES_ROUTE)} />
+    <DriverScreen title="Tài khoản của tôi" description="Quản lý xe và tài khoản cá nhân">
+      <DriverCard tone="success">
+        <View style={styles.identity}>
+          <View style={[styles.avatar, { backgroundColor: colors.tint }]}>
+            <Ionicons name="person-outline" size={sizing.icon} color={colors.onTint} />
+          </View>
+          <View style={styles.name}>
+            <ThemedText type="subtitle">{state.user.name}</ThemedText>
+            <ThemedText>{state.user.email}</ThemedText>
+          </View>
+        </View>
+      </DriverCard>
+      <ThemedText type="defaultSemiBold">Quản lý tài khoản và xe điện</ThemedText>
+      <DriverCard>
+        <BaseButton label="Quản lý xe" icon="car-sport-outline" secondary onPress={() => router.push(VEHICLES_ROUTE)} />
+      </DriverCard>
+      <ThemedText type="defaultSemiBold">Tiện ích</ThemedText>
+      <DriverCard>
+        <BaseButton label="Trạm sạc yêu thích" icon="heart-outline" secondary onPress={() => router.push('/favorites')} />
+      </DriverCard>
       {!!error && <ThemedText accessibilityRole="alert">{error}</ThemedText>}
-      <BaseButton disabled={busy} label={busy ? AUTH_COPY.submitting : AUTH_COPY.logout}
+      <BaseButton disabled={busy} label={busy ? AUTH_COPY.submitting : 'Đăng xuất tài khoản'} destructive icon="log-out-outline"
         onPress={() => void submit(logout)} />
-    </KeyboardAwareScreen>
+    </DriverScreen>
   );
 }
+const styles = StyleSheet.create({
+  identity: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  avatar: { width: sizing.touch, height: sizing.touch, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
+  name: { flex: 1 },
+});

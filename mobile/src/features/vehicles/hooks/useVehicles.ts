@@ -1,46 +1,30 @@
-import { useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
 import { ApiError, authErrorMessage } from '@/src/lib/api/apiError';
 import { VEHICLE_COPY as copy } from '../constants';
 import { vehicleService } from '../services/vehicleService';
-import type { UserVehicle, VehicleOption } from '../types/vehicles';
+
+const vehicleKey = ['driver-vehicles'];
+
+export function useDriverVehicles() {
+  return useQuery({ queryKey: vehicleKey, queryFn: ({ signal }) => vehicleService.list(signal) });
+}
 
 export function useVehicles(detailId?: string) {
-  const [revision, setRevision] = useState(0);
+  const client = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const mutating = useRef(false);
-  const [result, setResult] = useState<{
-    revision: number;
-    data?: { vehicles: UserVehicle[]; options: VehicleOption[] };
-    failed?: boolean;
-  }>();
-  useEffect(() => {
-    const controller = new AbortController();
-    const signal = controller.signal;
-    Promise.all([vehicleService.list(signal), vehicleService.options(signal)]).then(
-      ([vehicles, options]) => {
-        if (!signal.aborted) setResult({ revision, data: { vehicles, options } });
-      },
-      () => {
-        if (!signal.aborted) setResult({ revision, failed: true });
-      },
-    );
-    return () => controller.abort();
-  }, [revision]);
-  const [detail, setDetail] = useState<{ id: string; vehicle?: UserVehicle; failed?: boolean }>();
-  useEffect(() => {
-    if (!detailId) return;
-    const controller = new AbortController();
-    vehicleService.detail(detailId, controller.signal).then(
-      (vehicle) => {
-        if (!controller.signal.aborted) setDetail({ id: detailId, vehicle });
-      },
-      () => {
-        if (!controller.signal.aborted) setDetail({ id: detailId, failed: true });
-      },
-    );
-    return () => controller.abort();
-  }, [detailId, revision]);
+  const vehicles = useDriverVehicles();
+  const options = useQuery({ queryKey: ['vehicle-options'], queryFn: ({ signal }) => vehicleService.options(signal) });
+  const vehicle = useQuery({
+    queryKey: [...vehicleKey, detailId],
+    queryFn: ({ signal }) => {
+      if (!detailId) throw new Error('Thiếu mã phương tiện.');
+      return vehicleService.detail(detailId, signal);
+    },
+    enabled: !!detailId,
+  });
 
   async function submit(action: () => Promise<void>) {
     if (mutating.current) return;
@@ -49,7 +33,7 @@ export function useVehicles(detailId?: string) {
     setError('');
     try {
       await action();
-      setRevision((value) => value + 1);
+      await client.invalidateQueries({ queryKey: vehicleKey });
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 404) setError(copy.notFound);
       else if (cause instanceof ApiError && cause.status === 403) setError(copy.forbidden);
@@ -61,15 +45,15 @@ export function useVehicles(detailId?: string) {
     }
   }
 
-  const current = result?.revision === revision ? result : undefined;
   return {
-    ...current,
-    loading: !current,
+    data: vehicles.data && options.data ? { vehicles: vehicles.data, options: options.data } : undefined,
+    loading: vehicles.isPending || options.isPending,
+    failed: vehicles.isError || options.isError,
     busy,
     error,
     submit,
-    detail: detail?.id === detailId ? detail : undefined,
-    reload: () => setRevision((value) => value + 1),
+    detail: vehicle.isPending ? undefined : { vehicle: vehicle.data, failed: vehicle.isError },
+    reload: () => { void vehicles.refetch(); void options.refetch(); },
     save: vehicleService.save,
     remove: vehicleService.remove,
   };

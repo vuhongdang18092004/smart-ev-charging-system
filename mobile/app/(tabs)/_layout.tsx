@@ -3,18 +3,21 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import React from 'react';
 
 import { HapticTab } from '@/components/haptic-tab';
-import { IconSymbol } from '@/components/ui/icon-symbol';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { AUTH_COPY } from '@/src/constants/authCopy';
+import { DRIVER_COPY } from '@/src/constants/driverCopy';
 
 export default function TabLayout() {
   const colorScheme = useColorScheme();
+  const colors = Colors[colorScheme];
 
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: Colors[colorScheme ?? 'light'].tint,
+        tabBarActiveTintColor: colors.tint,
+        tabBarInactiveTintColor: colors.icon,
+        tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.outline },
         headerShown: false,
         tabBarButton: HapticTab,
       }}>
@@ -22,20 +25,24 @@ export default function TabLayout() {
         name="index"
         options={{
           title: AUTH_COPY.home,
-          tabBarIcon: ({ color }) => <IconSymbol size={28} name="house.fill" color={color} />,
+          tabBarIcon: ({ color }) => <Ionicons size={24} name="home-outline" color={typeof color === 'string' ? color : colors.icon} />,
         }}
       />
+      <Tabs.Screen
+        name="stations"
+        options={{
+          title: DRIVER_COPY.stations,
+          tabBarIcon: ({ color }) => <Ionicons size={24} name="flash-outline" color={typeof color === 'string' ? color : colors.icon} />,
+        }}
+      />
+      <Tabs.Screen name="news" options={{
+        title: 'Blog',
+        tabBarIcon: ({ color }) => <Ionicons name="newspaper-outline" size={24} color={typeof color === 'string' ? color : colors.icon} />,
+      }} />
       <Tabs.Screen name="profile" options={{
         title: AUTH_COPY.profile,
-        tabBarIcon: ({ color }) => <Ionicons name="person-circle-outline" size={28} color={color} />,
+        tabBarIcon: ({ color }) => <Ionicons name="person-circle-outline" size={24} color={typeof color === 'string' ? color : colors.icon} />,
       }} />
-      <Tabs.Screen
-        name="explore"
-        options={{
-          title: 'Explore',
-          tabBarIcon: ({ color }) => <IconSymbol size={28} name="paperplane.fill" color={color} />,
-        }}
-      />
     </Tabs>
   );
 }

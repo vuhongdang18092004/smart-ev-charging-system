@@ -1,5 +1,6 @@
 import { router, type Href, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
 import { ThemedText } from '@/components/themed-text';
 import { BaseButton } from '@/src/components/base/BaseButton';
 import { BaseInput } from '@/src/components/base/BaseInput';
@@ -7,6 +8,7 @@ import { KeyboardAwareScreen } from '@/src/components/layout/KeyboardAwareScreen
 import { AUTH_COPY } from '@/src/constants/authCopy';
 import { ApiError, authErrorMessage } from '@/src/lib/api/apiError';
 import { useAuth } from '@/src/providers/AuthProvider';
+import { AuthHeading } from '../components/AuthHeading';
 import { useAuthForm } from '../hooks/useAuthForm';
 import { loginSchema, registrationSchema } from '../schemas/authSchemas';
 import { authService } from '../services/authService';
@@ -16,9 +18,10 @@ const verificationRoute = '/verify-otp' satisfies Href;
 
 export function CredentialsScreen({ mode }: { mode: 'login' | 'register' }) {
   const params = useLocalSearchParams<{ result?: string }>();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
+  const { control, setValue, getValues } = useForm({
+    defaultValues: { email: '', password: '', confirmation: '', name: '' },
+  });
+  const { email = '', password = '', confirmation = '', name = '' } = useWatch({ control });
   const [canResume, setCanResume] = useState(false);
   const [pendingError, setPendingError] = useState('');
   const { login, state } = useAuth();
@@ -37,6 +40,8 @@ export function CredentialsScreen({ mode }: { mode: 'login' | 'register' }) {
   }, [registering]);
 
   async function send() {
+    const { email, name, password, confirmation } = getValues();
+    if (registering && confirmation !== password) return;
     if (registering) {
       const fields = registrationSchema.parse({ email, name, password });
       await authService.register(fields);
@@ -63,24 +68,31 @@ export function CredentialsScreen({ mode }: { mode: 'login' | 'register' }) {
 
   return (
     <KeyboardAwareScreen>
-      <ThemedText type="subtitle">{AUTH_COPY.app}</ThemedText>
-      <ThemedText type="title">{registering ? AUTH_COPY.register : AUTH_COPY.login}</ThemedText>
-      {!registering && <ThemedText>{AUTH_COPY.intro}</ThemedText>}
+      <AuthHeading title={registering ? 'Đăng ký tài khoản' : AUTH_COPY.app} alignStart={registering}
+        icon={registering ? 'car-sport-outline' : 'flash'}
+        description={registering ? 'Gia nhập mạng lưới sạc xe điện thông minh' : 'Tìm trạm sạc thông minh'} />
+
+
+
       {params.result === 'verified' && <ThemedText accessibilityLiveRegion="polite">{AUTH_COPY.verified}</ThemedText>}
       {params.result === 'reset' && <ThemedText accessibilityLiveRegion="polite">{AUTH_COPY.passwordUpdated}</ThemedText>}
       {state.status === 'anonymous' && state.notice === 'offline-logout' &&
         <ThemedText accessibilityRole="alert">{AUTH_COPY.signedOutOffline}</ThemedText>}
-      {registering && <BaseInput label={AUTH_COPY.name} value={name} onChangeText={setName} autoComplete="name" maxLength={100} />}
-      <BaseInput label={AUTH_COPY.email} value={email} onChangeText={setEmail} keyboardType="email-address"
+      {registering && <BaseInput label={AUTH_COPY.name} icon="person-outline" value={name} onChangeText={(value) => setValue('name', value)} autoComplete="name" maxLength={100} />}
+      <BaseInput label={AUTH_COPY.email} icon="mail-outline" placeholder="driver@example.com" value={email} onChangeText={(value) => setValue('email', value)} keyboardType="email-address"
         autoComplete="email" autoCapitalize="none" autoCorrect={false} maxLength={255} />
-      <BaseInput label={AUTH_COPY.password} value={password} onChangeText={setPassword} secureTextEntry
+      <BaseInput label={AUTH_COPY.password} icon="lock-closed-outline" placeholder="Nhập mật khẩu" value={password} onChangeText={(value) => setValue('password', value)} secureTextEntry
         autoComplete={registering ? 'new-password' : 'current-password'} maxLength={72} />
+      {registering && <BaseInput label="Xác nhận mật khẩu" icon="lock-closed-outline" value={confirmation}
+        onChangeText={(value) => setValue('confirmation', value)} secureTextEntry autoComplete="new-password" maxLength={72} />}
+      {registering && confirmation.length > 0 && confirmation !== password &&
+        <ThemedText accessibilityRole="alert">Mật khẩu xác nhận chưa khớp.</ThemedText>}
       {(error || pendingError) && <ThemedText accessibilityRole="alert">{error || pendingError}</ThemedText>}
+      {!registering && <BaseButton secondary disabled={busy} label="Quên mật khẩu?" onPress={() => router.push('/forgot-password')} />}
       <BaseButton label={busy ? AUTH_COPY.submitting : registering ? AUTH_COPY.register : AUTH_COPY.login}
-        disabled={busy} onPress={() => void submit(send)} />
+        icon="arrow-forward" disabled={busy || (registering && (!confirmation || confirmation !== password))} onPress={() => void submit(send)} />
       {registering ? <BaseButton secondary disabled={busy} label={AUTH_COPY.back} onPress={() => router.replace('/login')} /> : <>
         <BaseButton secondary disabled={busy} label={AUTH_COPY.register} onPress={() => router.push('/register')} />
-        <BaseButton secondary disabled={busy} label={AUTH_COPY.forgot} onPress={() => router.push('/forgot-password')} />
         {canResume && <BaseButton secondary disabled={busy} label={AUTH_COPY.verify} onPress={() => router.push(verificationRoute)} />}
       </>}
     </KeyboardAwareScreen>

@@ -1,14 +1,21 @@
 import { VehicleSpecifications } from '../components/VehicleSpecifications';
 import { useState } from 'react';
-import { Alert, View, StyleSheet } from 'react-native';
+import { Alert } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { BaseInput } from '@/src/components/base/BaseInput';
 import { BaseButton } from '@/src/components/base/BaseButton';
+import { DriverCard } from '@/src/components/layout/DriverScreen';
 import { KeyboardAwareScreen } from '@/src/components/layout/KeyboardAwareScreen';
 import { VEHICLE_COPY as copy, VEHICLE_NAME_MAX_LENGTH } from '../constants';
+import { useAuth } from '@/src/providers/AuthProvider';
+import { useVehicleStore } from '@/src/store/vehicleStore';
 import { useVehicles } from '../hooks/useVehicles';
 
 export function VehiclesScreen() {
+  const { state } = useAuth();
+  const driverId = state.status === 'authenticated' ? state.user.id : undefined;
+  const selection = useVehicleStore((value) => value.selection);
+  const select = useVehicleStore((value) => value.select);
   const [detailId, setDetailId] = useState<string>();
   const { data, loading, failed, detail, reload, busy, error, submit, save, remove: deleteVehicle } =
     useVehicles(detailId);
@@ -30,8 +37,11 @@ export function VehiclesScreen() {
   }
 
   return (
-    <KeyboardAwareScreen>
-      <ThemedText type="title">{copy.title}</ThemedText>
+    <KeyboardAwareScreen insetTop={false}>
+      {!form && !detailId && <DriverCard tone="subtle">
+        <ThemedText type="subtitle">Phương tiện của bạn</ThemedText>
+        <ThemedText>Quản lý xe, xem thông số pin và chuẩn cổng sạc.</ThemedText>
+      </DriverCard>}
       {loading && <ThemedText>{copy.loading}</ThemedText>}
       {failed && <>
         <ThemedText accessibilityRole="alert">{copy.error}</ThemedText>
@@ -55,40 +65,54 @@ export function VehiclesScreen() {
         <BaseButton label={copy.cancel} secondary onPress={() => setDetailId(undefined)} />
       </>}
       {data && !form && !detailId && <>
-        <BaseButton label={copy.add} disabled={busy || !options.length}
+        <BaseButton label="Thêm phương tiện mới" icon="add-circle-outline" disabled={busy || !options.length}
           onPress={() => setForm({ brand: '', option: '', name: '' })} />
         {!options.length && <ThemedText>{copy.noOptions}</ThemedText>}
         {!data.vehicles.length && <ThemedText>{copy.empty}</ThemedText>}
         {data.vehicles.map((vehicle) => {
           const option = options.find((item) => item.id === vehicle.vehicle_info_id) ?? vehicle.vehicle_option;
-          return <View key={vehicle.id} style={styles.row}>
+          return <DriverCard key={vehicle.id}>
             <ThemedText type="subtitle">{vehicle.name}</ThemedText>
             <ThemedText>
               {option ? `${option.brand_name} ${option.model}` : copy.unavailable}
             </ThemedText>
+            {driverId && (selection?.driverId === driverId && selection.vehicleId === vehicle.id
+              ? <ThemedText type="defaultSemiBold">Xe đang sử dụng</ThemedText>
+              : <BaseButton label="Chọn xe này" icon="swap-horizontal" disabled={busy} secondary
+                  onPress={() => select(driverId, vehicle.id)} />)}
             <BaseButton label={copy.detail} disabled={busy} secondary onPress={() => setDetailId(vehicle.id)} />
             <BaseButton label={copy.edit} disabled={busy} secondary
               onPress={() => setForm({ id: vehicle.id, brand: option?.brand_id ?? '', option: option?.id ?? '', name: vehicle.name })} />
-            <BaseButton label={copy.remove} disabled={busy} secondary onPress={() => remove(vehicle.id)} />
-          </View>;
+            <BaseButton label={copy.remove} icon="trash-outline" disabled={busy} destructive onPress={() => remove(vehicle.id)} />
+          </DriverCard>;
         })}
       </>}
       {data && form && <>
-        <ThemedText type="subtitle">{form.id ? copy.edit : copy.add}</ThemedText>
-        <ThemedText>{copy.brand}</ThemedText>
-        {[...brands].map(([id, name]) => <BaseButton key={id} label={name} disabled={busy}
-          secondary={form.brand !== id} onPress={() => setForm({ ...form, brand: id, option: '' })} />)}
-        {!!form.brand && <>
-          <ThemedText>{copy.model}</ThemedText>
-          {options.filter((option) => option.brand_id === form.brand).map((option) =>
-            <BaseButton key={option.id} label={option.model} disabled={busy}
-              secondary={form.option !== option.id} onPress={() => setForm({ ...form, option: option.id })} />)}
-        </>}
-        {selectedModel && <VehicleSpecifications model={selectedModel} />}
-        <BaseInput label={copy.name} value={form.name} editable={!busy}
-          maxLength={VEHICLE_NAME_MAX_LENGTH} placeholder={selectedModel?.model ?? copy.namePlaceholder}
-          onChangeText={(name) => setForm({ ...form, name })} />
-        <BaseButton label={copy.save} disabled={busy || !form.option} onPress={() => void submit(async () => {
+        <DriverCard tone="success">
+          <ThemedText type="subtitle">{form.id ? 'Sửa thông tin xe' : 'Thêm phương tiện mới'}</ThemedText>
+          <ThemedText>Thông số sạc lấy từ mẫu xe trong danh mục.</ThemedText>
+        </DriverCard>
+        <DriverCard>
+          <ThemedText type="subtitle">Thông tin nhận diện xe</ThemedText>
+          <ThemedText>{copy.brand}</ThemedText>
+          {[...brands].map(([id, name]) => <BaseButton key={id} label={name} disabled={busy}
+            secondary={form.brand !== id} onPress={() => setForm({ ...form, brand: id, option: '' })} />)}
+          {!!form.brand && <>
+            <ThemedText>{copy.model}</ThemedText>
+            {options.filter((option) => option.brand_id === form.brand).map((option) =>
+              <BaseButton key={option.id} label={option.model} disabled={busy}
+                secondary={form.option !== option.id} onPress={() => setForm({ ...form, option: option.id })} />)}
+          </>}
+
+          <BaseInput label="Biệt danh xe (tùy chọn)" icon="pencil-outline" value={form.name} editable={!busy}
+            maxLength={VEHICLE_NAME_MAX_LENGTH} placeholder={selectedModel?.model ?? copy.namePlaceholder}
+            onChangeText={(name) => setForm({ ...form, name })} />
+        </DriverCard>
+        {selectedModel && <DriverCard>
+          <ThemedText type="subtitle">Thông số sạc và pin</ThemedText>
+          <VehicleSpecifications model={selectedModel} />
+        </DriverCard>}
+        <BaseButton icon="checkmark" label={form.id ? 'Lưu thay đổi' : 'Lưu phương tiện'} disabled={busy || !selectedModel} onPress={() => void submit(async () => {
           setMessage('');
           await save(form.option, form.name, form.id);
           setForm(undefined);
@@ -99,5 +123,3 @@ export function VehiclesScreen() {
     </KeyboardAwareScreen>
   );
 }
-
-const styles = StyleSheet.create({ row: { gap: 8, marginVertical: 8 } });
