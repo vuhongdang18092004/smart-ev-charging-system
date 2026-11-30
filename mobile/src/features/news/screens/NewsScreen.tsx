@@ -1,11 +1,11 @@
 import { useCallback, useState } from 'react';
-import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { BaseButton } from '@/src/components/base/BaseButton';
 import { BaseInput } from '@/src/components/base/BaseInput';
 import { DriverPagination, DriverResults } from '@/src/components/base/DriverResults';
+import { PreviewImage } from '@/src/components/base/PreviewImage';
 import { DriverCard, DriverScreen } from '@/src/components/layout/DriverScreen';
 import { DRIVER_COPY } from '@/src/constants/driverCopy';
 import { radius, spacing } from '@/src/constants/theme';
@@ -35,7 +35,7 @@ export function NewsScreen() {
           const featured = page === 0 && index === 0 && !keyword;
           return <DriverCard key={article.id}>
             <View style={featured ? styles.featured : styles.article}>
-              {article.thumbnail_url && <Image source={article.thumbnail_url} contentFit="cover"
+              {article.thumbnail_url && <PreviewImage uri={article.thumbnail_url} label={article.title}
                 style={featured ? styles.cover : styles.thumbnail} />}
               <View style={featured ? styles.featured : styles.copy}>
                 <ThemedText type={featured ? 'subtitle' : 'defaultSemiBold'} numberOfLines={featured ? 4 : 2}>

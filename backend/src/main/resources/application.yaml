@@ -1,4 +1,8 @@
 spring:
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
   flyway:
     enabled: ${FLYWAY_ENABLED:false}
     baseline-on-migrate: false
@@ -48,6 +52,7 @@ dotenv:
   filename: .env
 
 app:
+  cloudinary-url: ${CLOUDINARY_URL:}
   auth:
     enabled: ${AUTH_ENABLED:false}
     issuer: ${AUTH_ISSUER:chargeops}
@@ -64,3 +69,6 @@ app:
     legacy-basic-enabled: ${AUTH_LEGACY_BASIC_ENABLED:true}
   cors:
     allowed-origins: "${FRONTEND_ALLOWED_ORIGINS:http://localhost:3000}"
+
+vietmap:
+  api-key: ${VIETMAP_DEFAULT_API_KEY:}

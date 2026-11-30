@@ -3,10 +3,10 @@ import { Inter_400Regular } from '@expo-google-fonts/inter/400Regular';
 import { Inter_600SemiBold } from '@expo-google-fonts/inter/600SemiBold';
 import { Inter_700Bold } from '@expo-google-fonts/inter/700Bold';
 import { useFonts } from 'expo-font';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { Platform } from 'react-native';
+import { LogBox, Platform } from 'react-native';
 import 'react-native-reanimated';
 
 import { Colors } from '@/constants/theme';
@@ -15,9 +15,22 @@ import { DRIVER_COPY } from '@/src/constants/driverCopy';
 import { AuthStatusScreen } from '@/src/features/auth/screens/AuthStatusScreen';
 import { VEHICLE_COPY } from '@/src/features/vehicles/constants';
 import { AuthProvider, useAuth } from '@/src/providers/AuthProvider';
+import { describeApiError } from '@/src/lib/api/apiError';
+import { createDevLogger, isDevelopmentLogging } from '@/src/lib/logging/devLogger';
+
+const queryLog = createDevLogger('Query');
+if (isDevelopmentLogging) LogBox.ignoreLogs([/^\[ChargeOps\]/]);
 
 function createSessionQueryClient(sessionKey: string) {
-  return new QueryClient({ defaultOptions: { queries: { staleTime: 20_000, retry: false, meta: { sessionKey } } } });
+  return new QueryClient({
+    queryCache: isDevelopmentLogging ? new QueryCache({
+      onError: (error) => queryLog.warn('query failed', { operation: 'query', ...describeApiError(error) }),
+    }) : undefined,
+    mutationCache: isDevelopmentLogging ? new MutationCache({
+      onError: (error) => queryLog.warn('mutation failed', { operation: 'mutation', ...describeApiError(error) }),
+    }) : undefined,
+    defaultOptions: { queries: { staleTime: 20_000, retry: false, meta: { sessionKey } } },
+  });
 }
 
 function SessionQueries({ children, sessionKey }: { children: React.ReactNode; sessionKey: string }) {

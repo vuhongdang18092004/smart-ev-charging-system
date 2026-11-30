@@ -1,6 +1,5 @@
 package com.smart.evcharging.backend.service.impl;
 
-import com.smart.evcharging.backend.common.constants.DomainValues;
 import com.smart.evcharging.backend.common.constants.ErrorCodes;
 import com.smart.evcharging.backend.common.exception.CustomBusinessException;
 import com.smart.evcharging.backend.dto.request.CreateReviewRequest;
@@ -13,7 +12,6 @@ import com.smart.evcharging.backend.entity.ReviewMedia;
 import com.smart.evcharging.backend.entity.Station;
 import com.smart.evcharging.backend.repository.ReviewRepository;
 import com.smart.evcharging.backend.repository.StationRepository;
-import com.smart.evcharging.backend.repository.UserAccountRepository;
 import com.smart.evcharging.backend.service.ReviewService;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -25,6 +23,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,17 +33,16 @@ import org.springframework.transaction.annotation.Transactional;
 public class ReviewServiceImpl implements ReviewService {
     private final ReviewRepository reviews;
     private final StationRepository stations;
-    private final UserAccountRepository users;
+    private final FeedbackAuthor authors;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public ReviewResponse create(UUID stationId, CreateReviewRequest request) {
+    public ReviewResponse create(UUID stationId, CreateReviewRequest request, Authentication actor) {
         Station station = lockStation(stationId);
         Review review = new Review();
         review.setStation(station);
-        review.setDriver(users.findByIdAndRoleAndDeletedAtIsNull(request.driverId(), DomainValues.DRIVER)
-                .orElseThrow(() -> new CustomBusinessException(ErrorCodes.INVALID_DRIVER, HttpStatus.BAD_REQUEST)));
-        if (reviews.existsByStationIdAndDriverId(stationId, request.driverId())) {
+        review.setDriver(authors.resolve(actor, request.driverId()));
+        if (reviews.existsByStationIdAndDriverId(stationId, review.getDriver().getId())) {
             throw new CustomBusinessException(ErrorCodes.DUPLICATE_REVIEW, HttpStatus.CONFLICT);
         }
         review.setRating(request.rating());
@@ -81,6 +79,14 @@ public class ReviewServiceImpl implements ReviewService {
     public ReviewResponse detail(UUID id) {
         return reviews.findByIdAndStationDeletedAtIsNull(id).map(ReviewServiceImpl::toResponse)
                 .orElseThrow(ReviewServiceImpl::notFound);
+    }
+
+    @Override
+    public boolean hasReviewed(UUID stationId, Authentication actor) {
+        if (!stations.existsByIdAndDeletedAtIsNull(stationId)) {
+            throw notFound();
+        }
+        return reviews.existsByStationIdAndDriverId(stationId, authors.resolve(actor, null).getId());
     }
 
     @Override

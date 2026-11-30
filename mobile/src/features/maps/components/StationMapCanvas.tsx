@@ -5,9 +5,7 @@ export interface StationMapCanvasProps {
   stations: Station[];
   selectedId?: string;
   location?: MapPoint;
-  styleUrl: string;
   onSelect: (id: string) => void;
-  onFail: () => void;
 }
 
 export default function StationMapCanvas(_props: StationMapCanvasProps) {

@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.UUID;
 
 public record CreateReviewRequest(
-        @NotNull UUID driverId,
+        UUID driverId,
         @NotNull @Min(DomainValues.MIN_RATING) @Max(DomainValues.MAX_RATING) Short rating,
         String comment,
         List<@NotNull @Valid MediaRequest> media

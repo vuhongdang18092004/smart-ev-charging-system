@@ -26,7 +26,6 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
-      "@maplibre/maplibre-react-native",
       ["expo-location", { "locationWhenInUsePermission": "Cho phép ChargeOps dùng vị trí của bạn để hiển thị trên bản đồ trạm sạc." }],
       [
         "expo-splash-screen",

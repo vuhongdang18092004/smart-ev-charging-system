@@ -12,7 +12,6 @@ import com.smart.evcharging.backend.entity.StationReportMedia;
 import com.smart.evcharging.backend.repository.ConnectorTypeRepository;
 import com.smart.evcharging.backend.repository.StationReportRepository;
 import com.smart.evcharging.backend.repository.StationRepository;
-import com.smart.evcharging.backend.repository.UserAccountRepository;
 import com.smart.evcharging.backend.service.StationReportService;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +19,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,16 +29,15 @@ import org.springframework.transaction.annotation.Transactional;
 public class StationReportServiceImpl implements StationReportService {
     private final StationReportRepository reports;
     private final StationRepository stations;
-    private final UserAccountRepository users;
+    private final FeedbackAuthor authors;
     private final ConnectorTypeRepository connectorTypes;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public StationReportResponse create(UUID stationId, StationReportRequest request) {
+    public StationReportResponse create(UUID stationId, StationReportRequest request, Authentication actor) {
         StationReport report = new StationReport();
         report.setStation(stations.findByIdAndDeletedAtIsNull(stationId).orElseThrow(StationReportServiceImpl::notFound));
-        report.setDriver(users.findByIdAndRoleAndDeletedAtIsNull(request.driverId(), DomainValues.DRIVER)
-                .orElseThrow(() -> new CustomBusinessException(ErrorCodes.INVALID_DRIVER, HttpStatus.BAD_REQUEST)));
+        report.setDriver(authors.resolve(actor, request.driverId()));
         if (request.connectorTypeId() != null) {
             report.setConnectorType(connectorTypes.findById(request.connectorTypeId())
                     .orElseThrow(() -> new CustomBusinessException(ErrorCodes.INVALID_CONNECTOR_TYPE, HttpStatus.BAD_REQUEST)));

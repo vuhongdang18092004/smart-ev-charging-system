@@ -1,10 +1,25 @@
 package com.smart.evcharging.backend.common.constants;
 
 public final class ErrorCodes {
+    public static final String INVALID_SEARCH_RADIUS = "error.invalid-search-radius";
+    public static final String TRIP_PREVIEW_NOT_FOUND = "error.trip-preview-not-found";
+    public static final String TRIP_PLAN_INVALID = "error.trip-plan-invalid";
+    public static final String FEEDBACK_FORBIDDEN = "error.feedback-forbidden";
+    public static final String FEEDBACK_IMAGE_INVALID = "error.feedback-image-invalid";
+    public static final String FEEDBACK_IMAGE_TOO_LARGE = "error.feedback-image-too-large";
+    public static final String FEEDBACK_UPLOAD_FAILED = "error.feedback-upload-failed";
     public static final String CATALOG_OWNER_REQUIRED = "error.catalog-owner-required";
     public static final String BLOG_FORBIDDEN = "error.blog-forbidden";
     public static final String BLOG_INVALID_STATUS = "error.blog-invalid-status";
     public static final String INVALID_VEHICLE_CONNECTORS = "error.invalid-vehicle-connectors";
+    public static final String SUGGESTION_TRIP_INVALID = "error.suggestion-trip-invalid";
+    public static final String SUGGESTION_VEHICLE_INVALID = "error.suggestion-vehicle-invalid";
+    public static final String SUGGESTION_COMPATIBILITY_UNKNOWN = "error.suggestion-compatibility-unknown";
+    public static final String SUGGESTION_MAP_UNAVAILABLE = "error.suggestion-map-unavailable";
+    public static final String SUGGESTION_MAP_AUTH = "error.suggestion-map-auth";
+    public static final String SUGGESTION_MAP_INVALID = "error.suggestion-map-invalid";
+    public static final String SUGGESTION_MAP_TIMEOUT = "error.suggestion-map-timeout";
+    public static final String SUGGESTION_UNREACHABLE = "error.suggestion-unreachable";
     public static final String CONFLICT = "error.conflict";
     public static final String DRIVER_REQUIRED = "error.driver-required";
     public static final String INVALID_VEHICLE_INFO = "error.invalid-vehicle-info";

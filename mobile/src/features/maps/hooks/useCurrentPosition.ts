@@ -16,7 +16,7 @@ export function useCurrentPosition() {
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
       if (!permission.granted) {
-        setLocationError('Chưa được cấp quyền vị trí. Bạn vẫn có thể chọn trạm trên bản đồ.');
+        setLocationError('Chưa được cấp quyền truy cập vị trí.');
         return;
       }
       if (!(await Location.hasServicesEnabledAsync())) {
@@ -24,7 +24,9 @@ export function useCurrentPosition() {
         return;
       }
       const { coords } = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      setLocation([coords.longitude, coords.latitude]);
+      const point: MapPoint = [coords.longitude, coords.latitude];
+      setLocation(point);
+      return point;
     } catch {
       setLocationError('Không lấy được vị trí hiện tại.');
     } finally {

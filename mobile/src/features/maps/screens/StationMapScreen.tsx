@@ -1,9 +1,9 @@
-import { useCallback, useState, lazy, Suspense } from 'react';
+import { useCallback, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ActivityIndicator, Platform, StyleSheet, TurboModuleRegistry, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { BaseButton } from '@/src/components/base/BaseButton';
-import { DriverResults } from '@/src/components/base/DriverResults';
+import { DriverPagination, DriverResults } from '@/src/components/base/DriverResults';
 import { DriverCard, DriverScreen } from '@/src/components/layout/DriverScreen';
 import { radius, spacing } from '@/src/constants/theme';
 import { useApiResource } from '@/src/hooks/useApiResource';
@@ -12,10 +12,7 @@ import { stationService } from '@/src/features/stations/services/stationService'
 import { hasStationCoordinates } from '@/src/features/stations/utils/stationLocation';
 import { useStationFilterStore } from '@/src/store/stationFilterStore';
 import { useCurrentPosition } from '../hooks/useCurrentPosition';
-
-const StationMapCanvas = lazy(() => import('../components/StationMapCanvas'));
-const configuredStyle = process.env.EXPO_PUBLIC_MAP_STYLE_URL?.trim();
-const styleUrl = configuredStyle?.startsWith('https://') ? configuredStyle : undefined;
+import StationMapCanvas from '../components/StationMapCanvas';
 
 export function StationMapScreen() {
   const router = useRouter();
@@ -23,15 +20,14 @@ export function StationMapScreen() {
   const keyword = typeof q === 'string' ? q.slice(0, 200) : '';
   const filters = useStationFilterStore((state) => state.filters);
   const [selectedId, setSelectedId] = useState<string>();
-  const [mapFailed, setMapFailed] = useState(false);
+  const [page, setPage] = useState(0);
   const { location, locationError, locating, locate } = useCurrentPosition();
   const load = useCallback((signal: AbortSignal) => stationService.list(signal, {
-    size: 40, keyword, status: filters.openOnly ? 'open' : undefined,
+    page, size: 40, keyword, status: filters.openOnly ? 'open' : undefined,
     locationType: filters.publicOnly ? 'public' : undefined,
     parkingFeeType: filters.freeParking ? 'free' : undefined,
-  }), [filters, keyword]);
-  const { resource, retry } = useApiResource(['stations-map', filters, keyword], load);
-  const nativeMap = Platform.OS !== 'web' && Boolean(TurboModuleRegistry.get('MLRNMapViewModule'));
+  }), [filters, keyword, page]);
+  const { resource, retry } = useApiResource(['stations-map', filters, keyword, page], load);
   const stations = resource.status === 'ready' ? resource.data.content : [];
   const selected = stations.find((station) => station.id === selectedId) ?? stations.find(hasStationCoordinates);
 
@@ -42,12 +38,10 @@ export function StationMapScreen() {
         <ThemedText type="defaultSemiBold">
           {stations.filter(hasStationCoordinates).length} trạm có tọa độ trong {stations.length} kết quả đã tải
         </ThemedText>
-        {styleUrl && nativeMap && !mapFailed ? <>
+        {Platform.OS !== 'web' ? <>
           <View style={styles.canvas}>
-            <Suspense fallback={<ActivityIndicator accessibilityLabel="Đang tải bản đồ" />}>
-              <StationMapCanvas stations={stations} selectedId={selected?.id} styleUrl={styleUrl}
-                location={location} onSelect={setSelectedId} onFail={() => setMapFailed(true)} />
-            </Suspense>
+            <StationMapCanvas key={page} stations={stations} selectedId={selected?.id}
+              location={location} onSelect={setSelectedId} />
           </View>
           <BaseButton label={locating ? 'Đang lấy vị trí…' : 'Vị trí của tôi'} icon="locate-outline"
             disabled={locating} secondary onPress={() => void locate()} />
@@ -55,12 +49,12 @@ export function StationMapScreen() {
           {selected && <StationCard station={selected} />}
         </> : <>
           <DriverCard tone="subtle">
-            <ThemedText>{mapFailed ? 'Không tải được bản đồ.' : 'Bản đồ chưa khả dụng trong bản cài đặt này.'} Bạn vẫn có thể mở chỉ đường tới trạm.</ThemedText>
-            {mapFailed && <BaseButton label="Thử tải bản đồ lại" secondary onPress={() => setMapFailed(false)} />}
+            <ThemedText>Bản đồ tương tác có trên Android và iOS. Bạn vẫn có thể mở chỉ đường tới trạm.</ThemedText>
           </DriverCard>
           {stations.map((station) => <StationCard key={station.id} station={station} />)}
         </>}
         {!stations.length && <ThemedText>Chưa có trạm sạc phù hợp.</ThemedText>}
+        <DriverPagination page={page} totalPages={resource.data.total_pages} onChange={setPage} />
       </>}
     </DriverScreen>
   );

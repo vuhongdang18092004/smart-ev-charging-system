@@ -1,47 +1,52 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { Camera, Map, Marker, type CameraRef } from '@maplibre/maplibre-react-native';
-import { useEffect, useRef } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { StyleSheet } from 'react-native';
+import MapView, { Marker, type LatLng } from 'react-native-maps';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { radius, sizing } from '@/src/constants/theme';
 import { hasStationCoordinates } from '@/src/features/stations/utils/stationLocation';
-import type { MapPoint, StationMapCanvasProps } from './StationMapCanvas';
+import type { StationMapCanvasProps } from './StationMapCanvas';
 
-const vietnam: MapPoint = [106, 16];
+const vietnam = { latitude: 16, longitude: 106, latitudeDelta: 18, longitudeDelta: 18 };
+const edgePadding = { top: 40, bottom: 40, left: 40, right: 40 };
 
-export default function StationMapCanvas({ stations, selectedId, location, styleUrl, onSelect, onFail }: StationMapCanvasProps) {
-  const camera = useRef<CameraRef>(null);
+function closeRegion(point: LatLng) {
+  return { ...point, latitudeDelta: 0.035, longitudeDelta: 0.035 };
+}
+
+export default function StationMapCanvas({ stations, selectedId, location, onSelect }: StationMapCanvasProps) {
+  const map = useRef<MapView>(null);
+  const [ready, setReady] = useState(false);
   const colors = Colors[useColorScheme()];
-  const located = stations.filter(hasStationCoordinates);
-  const selected = located.find((station) => station.id === selectedId);
-  const first = located[0];
 
   useEffect(() => {
-    if (location) camera.current?.flyTo({ center: location, zoom: 14, duration: 350 });
-  }, [location]);
+    if (!ready || !map.current) return;
+    if (location) {
+      map.current.animateToRegion(closeRegion({ longitude: location[0], latitude: location[1] }));
+      return;
+    }
+    const points = stations.filter(hasStationCoordinates).map(({ lat, lng }) => ({ latitude: lat, longitude: lng }));
+    const first = points[0];
+    if (!first) return;
+    if (points.every((point) => point.latitude === first.latitude && point.longitude === first.longitude)) {
+      map.current.animateToRegion(closeRegion(first));
+    } else {
+      map.current.fitToCoordinates(points, { edgePadding, animated: true });
+    }
+  }, [location, ready, stations]);
 
   return (
-    <Map mapStyle={styleUrl} style={styles.map} onDidFailLoadingMap={onFail}>
-      <Camera ref={camera} initialViewState={{ center: first ? [first.lng, first.lat] : vietnam, zoom: first ? 12 : 5 }} />
-      {located.map((station) => (
-        <Marker key={station.id} id={station.id} lngLat={[station.lng, station.lat]} onPress={() => onSelect(station.id)}>
-          <View style={[styles.marker, { backgroundColor: selected?.id === station.id ? colors.tint : colors.surface }]}>
-            <Ionicons name="flash" size={sizing.icon} color={selected?.id === station.id ? colors.onTint : colors.tint} />
-          </View>
-        </Marker>
+    <MapView ref={map} style={styles.map} initialRegion={vietnam} onMapReady={() => setReady(true)}
+      moveOnMarkerPress={false} toolbarEnabled={false}>
+      {stations.filter(hasStationCoordinates).map((station) => (
+        <Marker key={station.id} coordinate={{ latitude: station.lat, longitude: station.lng }}
+          // Android's marker setter unboxes the color, so keep it defined when selection changes.
+          title={station.name} pinColor={station.id === selectedId ? colors.tint : colors.danger}
+          onPress={() => onSelect(station.id)} />
       ))}
-      {location && <Marker id="driver-position" lngLat={location}>
-        <View style={[styles.marker, { backgroundColor: colors.subtle }]}>
-          <Ionicons name="locate" size={sizing.icon} color={colors.tint} />
-        </View>
-      </Marker>}
-    </Map>
+      {location && <Marker coordinate={{ longitude: location[0], latitude: location[1] }}
+        title="Vị trí của tôi" pinColor={colors.tint} />}
+    </MapView>
   );
 }
 
-const styles = StyleSheet.create({
-  map: { width: '100%', height: 360 },
-  marker: { width: sizing.touch, height: sizing.touch, borderRadius: radius.pill,
-    alignItems: 'center', justifyContent: 'center' },
-});
+const styles = StyleSheet.create({ map: { width: '100%', height: 380 } });

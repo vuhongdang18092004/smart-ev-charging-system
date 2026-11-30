@@ -1,0 +1,59 @@
+import type { TripDraft } from '../schemas/tripDraftSchema';
+
+export type Coordinates = { latitude: number; longitude: number };
+
+export interface SuggestionInput {
+  user_vehicle_id: string;
+  origin: Coordinates & { address: string };
+  destination: (Coordinates & { address: string }) | null;
+  initial_soc: number;
+  target_soc: number;
+  reserve_soc: number;
+  search_radius_km: TripDraft['searchRadiusKm'];
+}
+
+export interface TripStop {
+  station_id: string;
+  connector_id: string;
+}
+
+export interface SuggestionStation {
+  station_id: string;
+  station_name: string;
+  address: string;
+  compatible_connectors: { id: string; name: string; code: string | null }[];
+  recommended_connector: { id: string } | null;
+  distance_from_origin_km: number | null;
+  total_distance_km: number | null;
+  charge_time_min: number | null;
+  estimated_cost_vnd: number | null;
+  rank: number | null;
+}
+
+export interface TripSuggestion {
+  suggestion_id: string;
+  result: {
+    mode: 'NEARBY' | 'NO_CHARGE_REQUIRED' | 'SINGLE_STOP_POSSIBLE' | 'MULTI_STOP_REQUIRED'
+      | 'NO_FEASIBLE_SINGLE_STOP' | 'INSUFFICIENT_INITIAL_RANGE';
+    trip_summary: { initial_range_km: number; direct_distance_km: number | null };
+    polyline: Coordinates[];
+    stations: SuggestionStation[];
+    corridor_stations: SuggestionStation[];
+  };
+}
+
+export interface TripPlanInput {
+  suggestion_id: string;
+  source: 'suggested' | 'manual';
+  stops: TripStop[];
+}
+
+export interface TripPlanPreview {
+  plan_id: string;
+  polyline: Coordinates[];
+  distance_km: number;
+  estimated_minutes: number;
+  cost_vnd: number;
+  destination_soc: number;
+  stops: { station_name: string; arrival_soc: number; departure_soc: number }[];
+}

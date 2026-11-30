@@ -6,8 +6,9 @@ import { BaseSelect } from "@/components/base/base-select";
 import { COPY } from "@/constants/management";
 import {
   VEHICLE_CONNECTOR_GROUPS,
+  VEHICLE_CONSUMPTION_FIELD,
   VEHICLE_INFO_COPY as text,
-  VEHICLE_SPEC_FIELDS,
+  VEHICLE_POWER_FIELDS,
 } from "@/constants/vehicle-info";
 import { WEB_ROLE } from "@/constants/web-auth";
 import { useResource } from "@/hooks/use-resource";
@@ -25,8 +26,10 @@ import {
 } from "@/services/vehicle-info-service";
 import type { WebUser } from "@/types/web-auth";
 import { namedOptions } from "@/utils/management-options";
+import { formatVehicleConsumptionEstimate } from "@/utils/vehicle-consumption";
 import { CatalogPage } from "../management/catalog-page";
 import { ResourceFeedback } from "../management/resource-feedback";
+import { VehicleEnergyFields } from "./vehicle-energy-fields";
 
 function VehicleDetail({ id, brand }: { id: string; brand: string }) {
   const load = useCallback(
@@ -35,6 +38,7 @@ function VehicleDetail({ id, brand }: { id: string; brand: string }) {
   );
   const resource = useResource(load);
   const row = resource.data;
+  const estimate = row && formatVehicleConsumptionEstimate(row.battery_kwh, row.range_nedc_km);
   return (
     <>
       <ResourceFeedback {...resource} />
@@ -48,7 +52,9 @@ function VehicleDetail({ id, brand }: { id: string; brand: string }) {
           <dd>{row.battery_kwh}</dd>
           <dt>{text.range}</dt>
           <dd>{row.range_nedc_km}</dd>
-          {VEHICLE_SPEC_FIELDS.map(({ name, label }) => (
+          <dt>{VEHICLE_CONSUMPTION_FIELD.label}</dt>
+          <dd>{row.consumption_kwh_per_km ?? (estimate ? text.consumptionEstimate(estimate) : text.unknown)}</dd>
+          {VEHICLE_POWER_FIELDS.map(({ name, label }) => (
             <Fragment key={name}>
               <dt>{label}</dt>
               <dd>{row[name] ?? text.unknown}</dd>
@@ -161,24 +167,8 @@ export function VehicleInfoPage({ user }: { user: WebUser }) {
             required
             maxLength={100}
           />
-          <BaseInput
-            name="battery_kwh"
-            label={text.battery}
-            defaultValue={row?.battery_kwh}
-            type="number"
-            step="0.01"
-            min="0.01"
-            required
-          />
-          <BaseInput
-            name="range_nedc_km"
-            label={text.range}
-            defaultValue={row?.range_nedc_km}
-            type="number"
-            min="0"
-            required
-          />
-          {VEHICLE_SPEC_FIELDS.map(({ name, label, step, max }) => (
+          <VehicleEnergyFields key={row?.id} vehicle={row} />
+          {VEHICLE_POWER_FIELDS.map(({ name, label, step, max }) => (
             <BaseInput
               key={name}
               name={name}

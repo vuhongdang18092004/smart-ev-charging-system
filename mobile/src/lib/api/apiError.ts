@@ -1,10 +1,19 @@
 import { AUTH_COPY } from '@/src/constants/authCopy';
 
 export class ApiError extends Error {
-  constructor(readonly status: number | undefined, readonly code?: string) {
+  constructor(readonly status: number | undefined, readonly code?: string,
+    readonly kind?: 'http' | 'network' | 'timeout') {
     super(code ?? AUTH_COPY.unavailable);
     this.name = 'ApiError';
   }
+}
+
+export function describeApiError(error: unknown) {
+  if (!(error instanceof ApiError)) return { kind: 'unexpected' };
+  const kind = error.code === 'error.api-config' ? 'configuration'
+    : error.status === 400 || error.status === 422 ? 'backend-validation'
+    : error.status !== undefined ? 'backend' : error.kind ?? 'unexpected';
+  return { kind, status: error.status, code: error.code };
 }
 
 export function invalidSession(error: unknown) {

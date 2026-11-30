@@ -5,6 +5,9 @@ import com.smart.evcharging.backend.common.exception.AuthDeliveryException;
 import com.smart.evcharging.backend.dto.request.AuthRequests.*;
 import com.smart.evcharging.backend.dto.response.AuthSessionResponse;
 import com.smart.evcharging.backend.service.AuthService;
+import com.smart.evcharging.backend.service.suggestion.VietMapClient;
+import com.smart.evcharging.backend.service.suggestion.SuggestionData.*;
+import java.util.List;
 import java.net.URI;
 import java.net.http.*;
 import java.util.UUID;
@@ -30,6 +33,7 @@ import static org.mockito.Mockito.*;
 class AuthIntegrationTests {
     @Autowired AuthService auth;
     @MockitoBean JavaMailSender mail;
+    @MockitoBean VietMapClient vietMap;
     @Autowired JdbcClient jdbc;
     @Value("${spring.datasource.url}") String jdbcUrl;
     @Value("${spring.datasource.username}") String jdbcUser;
@@ -284,6 +288,211 @@ class AuthIntegrationTests {
                 .params(ac, dc).query(Long.class).single());
     }
 
+    @Test
+    void draftsRecommendWithoutWritesAndOnlySaveTheConfirmedPlan() throws Exception {
+        var driver = fixtureSession("driver");
+        var other = fixtureSession("driver");
+        var operator = fixtureSession("operator");
+        UUID brand = jdbc.sql("insert into brands(name) values(?) returning id")
+                .param("Journey " + UUID.randomUUID()).query(UUID.class).single();
+        UUID model = jdbc.sql("""
+                insert into vehicles_infor(brand_id,model,battery_kwh,range_nedc_km,dc_max_power_kw)
+                values(?,'Journey',60,400,80) returning id
+                """).param(brand).query(UUID.class).single();
+        UUID vehicle = jdbc.sql("insert into user_vehicles(user_id,vehicle_info_id,name) values(?,?,'Journey') returning id")
+                .params(driver.user().id(), model).query(UUID.class).single();
+        UUID type = connectorType("DC");
+        jdbc.sql("insert into vehicle_connector_types values(?,?)").params(model,type).update();
+        UUID stationId = jdbc.sql("""
+                insert into stations(operator_id,brand_id,name,address,lat,lng,access_type,price_per_kwh)
+                values(?,?,'Journey','Location',10,106.5,'open_to_all',4000) returning id
+                """).params(operator.user().id(),brand).query(UUID.class).single();
+        UUID connector = jdbc.sql("insert into connectors(station_id,connector_type_id,power_kw) values(?,?,100) returning id")
+                .params(stationId,type).query(UUID.class).single();
+        var origin = new Point(10,106);
+        var stop = new Point(10,106.5);
+        var destination = new Point(10,108);
+        when(vietMap.route(origin,destination)).thenReturn(new Route(220,180,List.of(origin,destination)));
+        when(vietMap.route(origin,new Point(10,109))).thenThrow(new CustomBusinessException(
+                "error.suggestion-map-invalid", org.springframework.http.HttpStatus.BAD_GATEWAY));
+        when(vietMap.route(origin,stop)).thenReturn(new Route(70,50,List.of(origin,stop)));
+        when(vietMap.route(stop,destination)).thenReturn(new Route(170,130,List.of(stop,destination)));
+        when(vietMap.matrix(eq(origin),eq(destination),anyList())).thenReturn(
+                new Matrix(List.of(new DirectionalLegs(new Leg(70,50),new Leg(170,130))),2));
+        String token = driver.accessToken();
+        String url = "/api/v1/suggestions/stations";
+        String body = """
+                {"user_vehicle_id":"%s","origin":{"latitude":10,"longitude":106},
+                 "destination":{"latitude":10,"longitude":108},"initial_soc":0.95}
+                """.formatted(vehicle);
+        assertEquals(404, request(url,"POST",body,other.accessToken()));
+        assertEquals(400, request(url,"POST",body.replace("0.95","1.1"),token));
+        assertEquals(502, request(url,"POST",body.replace("108","109"),token));
+        var nearby = postData(url,body.replace("{\"latitude\":10,\"longitude\":108}","null"),token,200);
+        assertEquals("NEARBY",nearby.path("result").path("mode").asText());
+        var direct = postData(url,body,token,200);
+        for (int radius : List.of(5, 10, 15, 20)) {
+            assertEquals(200,request(url,"POST",body.replace("0.95","0.95,\"search_radius_km\":" + radius),token));
+        }
+        for (String radius : List.of("0", "7", "10.5", "25")) {
+            assertEquals(400,request(url,"POST",body.replace("0.95","0.95,\"search_radius_km\":" + radius),token));
+        }
+        var custom = postData(url,body.replace("0.95","0.60,\"reserve_soc\":0.20"),token,200);
+        assertEquals(0.20,custom.path("result").path("trip_summary").path("reserve_soc").asDouble(),0.0001);
+        assertEquals(0.10,direct.path("result").path("trip_summary").path("reserve_soc").asDouble(),0.0001);
+        assertEquals(0L, savedTripsFor(driver.user().id()));
+        String previewBody = """
+                {"suggestion_id":"%s","source":"suggested","stops":[]}
+                """.formatted(direct.path("suggestion_id").asText());
+        var directPlan = postData("/api/v1/trips/preview",previewBody,token,200);
+        String directSave = "{\"plan_id\":\"" + directPlan.path("plan_id").asText() + "\"}";
+        assertEquals(404,request("/api/v1/trips","POST",directSave,other.accessToken()));
+        assertEquals(400,request("/api/v1/trips","POST",directSave.replace("}",",\"cost_vnd\":1}"),token));
+        assertEquals(0L,savedTripsFor(driver.user().id()));
+        var saved = postData("/api/v1/trips",directSave,token,201);
+        assertEquals(10.0, savedRadius(saved));
+        assertEquals(saved.path("trip_id").asText(),postData("/api/v1/trips",directSave,token,201).path("trip_id").asText());
+        jdbc.sql("update trips set search_radius_km=12.5 where id=?")
+                .param(UUID.fromString(saved.path("trip_id").asText())).update();
+        assertEquals(200, request("/api/v1/trips/" + saved.path("trip_id").asText() + "/suggest-stations",
+                "POST", "", token));
+
+        var suggested = postData(url,body.replace("0.95","0.40,\"search_radius_km\":15"),token,200);
+        assertEquals("SINGLE_STOP_POSSIBLE",suggested.path("result").path("mode").asText());
+        var chargingPlan = postData("/api/v1/trips/preview", """
+                {"suggestion_id":"%s","source":"manual","stops":[{"station_id":"%s","connector_id":"%s"}]}
+                """.formatted(suggested.path("suggestion_id").asText(),stationId,connector),token,200);
+        String chargingSave = "{\"plan_id\":\"" + chargingPlan.path("plan_id").asText() + "\"}";
+        jdbc.sql("alter table route_stops add constraint fixture_reject_stop check (connector_id <> '" + connector + "')").update();
+        try {
+            assertEquals(409,request("/api/v1/trips","POST",chargingSave,token));
+            assertEquals(1L,savedTripsFor(driver.user().id()));
+            assertEquals(0L,jdbc.sql("select count(*) from route_plans where id=?")
+                    .param(UUID.fromString(chargingPlan.path("plan_id").asText())).query(Long.class).single());
+        } finally {
+            jdbc.sql("alter table route_stops drop constraint fixture_reject_stop").update();
+        }
+        var charged = postData("/api/v1/trips",chargingSave,token,201);
+        assertEquals(15.0, savedRadius(charged));
+        assertEquals(1L,jdbc.sql("select count(*) from route_stops where route_plan_id=?")
+                .param(UUID.fromString(charged.path("route_plan_id").asText())).query(Long.class).single());
+        assertEquals(2L,savedTripsFor(driver.user().id()));
+    }
+
+    private long savedTripsFor(UUID driver) {
+        return jdbc.sql("select count(*) from trips where user_id=?").param(driver).query(Long.class).single();
+    }
+
+    private double savedRadius(tools.jackson.databind.JsonNode saved) {
+        return jdbc.sql("select search_radius_km from trips where id=?")
+                .param(UUID.fromString(saved.path("trip_id").asText())).query(Double.class).single();
+    }
+
+    private tools.jackson.databind.JsonNode postData(String path, String body, String token, int status) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        try (var client = HttpClient.newHttpClient()) {
+            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertEquals(status, response.statusCode(), response.body());
+            return new tools.jackson.databind.json.JsonMapper().readTree(response.body()).path("data");
+        }
+    }
+
+    @Test
+    void driverCreatesFeedbackWithMediaWithoutImpersonatingAnotherDriver() throws Exception {
+        AuthSessionResponse driver = fixtureSession("driver");
+        AuthSessionResponse other = fixtureSession("driver");
+        AuthSessionResponse operator = fixtureSession("operator");
+        UUID brand = jdbc.sql("insert into brands(name) values(?) returning id")
+                .param("Feedback " + UUID.randomUUID()).query(UUID.class).single();
+        UUID stationId = station(operator.user().id(), brand);
+        String path = "/api/stations/" + stationId;
+        String token = driver.accessToken();
+        String review = """
+                {"rating":4,"media":[{"media_type":"image","url":"https://example.test/review.png"}]}
+                """;
+        String report = """
+                {"issue_type":"broken","media":[{"media_type":"image","url":"https://example.test/report.png"}]}
+                """;
+        String spoof = "{\"driver_id\":\"" + other.user().id() + "\",";
+        assertReviewStatus(path, token, false);
+        assertEquals(403, get(path + "/reviews/me", operator.accessToken()));
+        assertEquals(401, request(path + "/reviews", "POST", review, null));
+        assertEquals(403, request(path + "/reviews", "POST", spoof + review.substring(1), token));
+        assertEquals(403, request(path + "/reports", "POST", spoof + report.substring(1), token));
+        assertEquals(201, request(path + "/reviews", "POST", review, token));
+        assertReviewStatus(path, token, true);
+        assertReviewStatus(path, other.accessToken(), false);
+        assertEquals(201, request(path + "/reports", "POST", report, token));
+        assertEquals(200, get(path + "/reviews", token));
+        assertEquals(409, request(path + "/reviews", "POST", review, token));
+        assertEquals(403, get(path + "/reports", other.accessToken()));
+        UUID reviewId = jdbc.sql("select id from reviews where station_id=? and driver_id=?")
+                .params(stationId, driver.user().id()).query(UUID.class).single();
+        UUID reportId = jdbc.sql("select id from station_reports where station_id=? and driver_id=?")
+                .params(stationId, driver.user().id()).query(UUID.class).single();
+        assertEquals(403, request("/api/reviews/" + reviewId, "DELETE", "", other.accessToken()));
+        assertEquals("https://example.test/review.png", jdbc.sql("select url from review_media where review_id=?")
+                .param(reviewId).query(String.class).single());
+        assertEquals("https://example.test/report.png", jdbc.sql("select url from station_report_media where report_id=?")
+                .param(reportId).query(String.class).single());
+    }
+
+    @Test
+    void tripSuggestionChecksRoleOwnershipAndReadsCandidatesWithoutSavingRoutes() throws Exception {
+        AuthSessionResponse driver = fixtureSession("driver");
+        AuthSessionResponse other = fixtureSession("driver");
+        AuthSessionResponse operator = fixtureSession("operator");
+        UUID brand = jdbc.sql("insert into brands(name) values(?) returning id")
+                .param("Route Fixture " + UUID.randomUUID()).query(UUID.class).single();
+        UUID vehicle = jdbc.sql("""
+                insert into vehicles_infor(brand_id,model,battery_kwh,range_nedc_km,dc_max_power_kw)
+                values(?,'Route Fixture',60,400,80) returning id
+                """).param(brand).query(UUID.class).single();
+        UUID connector = connectorType("DC");
+        jdbc.sql("insert into vehicle_connector_types values(?,?)").params(vehicle,connector).update();
+        UUID station = jdbc.sql("""
+                insert into stations(operator_id,brand_id,name,address,lat,lng,access_type,price_per_kwh)
+                values(?,?,'Route Fixture','Location',10,106.5,'open_to_all',4000) returning id
+                """).params(operator.user().id(),brand).query(UUID.class).single();
+        jdbc.sql("""
+                insert into connectors(station_id,connector_type_id,power_kw,status)
+                values(?,?,100,'occupied'),(?,?,100,'maintenance')
+                """).params(station,connector,station,connector).update();
+        UUID trip = jdbc.sql("""
+                insert into trips(user_id,vehicle_id,origin_lat,origin_lng,dest_lat,dest_lng,soc_start)
+                values(?,?,10,106,10,108,0.4) returning id
+                """).params(driver.user().id(),vehicle).query(UUID.class).single();
+        String endpoint = "/api/v1/trips/" + trip + "/suggest-stations";
+        Point a = new Point(10,106), b = new Point(10,108);
+        when(vietMap.route(a,b)).thenReturn(new Route(260,180,List.of(a,b)));
+        when(vietMap.matrix(a,b,List.of(new Point(10,106.5))))
+                .thenReturn(new Matrix(List.of(new DirectionalLegs(new Leg(75,50),new Leg(190,130))),2));
+
+        assertEquals(401,request(endpoint,"POST","",null));
+        assertEquals(403,request(endpoint,"POST","",operator.accessToken()));
+        assertEquals(404,request(endpoint,"POST","",other.accessToken()));
+        assertEquals(400,request(endpoint + "?topK=21","POST","",driver.accessToken()));
+        verifyNoInteractions(vietMap);
+
+        var req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + endpoint))
+                .header("Authorization","Bearer " + driver.accessToken()).POST(HttpRequest.BodyPublishers.noBody()).build();
+        try (var client = HttpClient.newHttpClient()) {
+            var response = client.send(req,HttpResponse.BodyHandlers.ofString());
+            assertEquals(200,response.statusCode(),response.body());
+            assertTrue(response.body().contains("SINGLE_STOP_POSSIBLE"),response.body());
+            assertTrue(response.body().contains(station.toString()),response.body());
+            assertTrue(response.body().contains("\"compatible_connector_count\":1"),response.body());
+            assertTrue(response.body().contains("\"available_compatible_connector_count\":0"),response.body());
+        }
+        assertEquals(0L,jdbc.sql("select count(*) from route_plans where trip_id=?").param(trip).query(Long.class).single());
+        assertEquals(0L,jdbc.sql("select count(*) from route_stops rs join route_plans rp on rs.route_plan_id=rp.id where rp.trip_id=?")
+                .param(trip).query(Long.class).single());
+        jdbc.sql("update trips set deleted_at=now() where id=?").param(trip).update();
+        assertEquals(404,request(endpoint,"POST","",driver.accessToken()));
+    }
+
     private UUID connectorType(String current) {
         return jdbc.sql("insert into connector_types(code,name,current_type) values(?,?,?) returning id")
                 .params(UUID.randomUUID().toString().substring(0, 12), "Fixture " + current, current)
@@ -456,6 +665,16 @@ class AuthIntegrationTests {
 
     private int get(String path, String token) throws Exception {
         return request(path, "GET", "", token);
+    }
+
+    private void assertReviewStatus(String stationPath, String token, boolean expected) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + stationPath + "/reviews/me"))
+                .header("Authorization", "Bearer " + token).GET().build();
+        try (var client = HttpClient.newHttpClient()) {
+            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, response.statusCode());
+            assertTrue(response.body().contains("\"has_reviewed\":" + expected));
+        }
     }
 
     private int request(String path, String method, String body, String token) throws Exception {

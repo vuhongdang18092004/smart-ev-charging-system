@@ -12,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
@@ -23,8 +24,8 @@ public class StationReportController extends BaseController {
 
     @PostMapping("/stations/{stationId}/reports")
     public ResponseEntity<ApiResponse<StationReportResponse>> create(
-            @PathVariable UUID stationId, @Valid @RequestBody StationReportRequest request) {
-        StationReportResponse result = service.create(stationId, request);
+            Authentication actor, @PathVariable UUID stationId, @Valid @RequestBody StationReportRequest request) {
+        StationReportResponse result = service.create(stationId, request, actor);
         return created(ServletUriComponentsBuilder.fromCurrentContextPath().path("/api/station-reports/{id}")
                 .buildAndExpand(result.id()).toUri(), result);
     }

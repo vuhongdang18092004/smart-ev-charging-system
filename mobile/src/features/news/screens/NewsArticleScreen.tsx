@@ -1,8 +1,8 @@
 import { useCallback } from 'react';
 import { useLocalSearchParams } from 'expo-router';
-import { Image } from 'expo-image';
 import { Alert, Share, StyleSheet } from 'react-native';
 import { BaseButton } from '@/src/components/base/BaseButton';
+import { PreviewImage } from '@/src/components/base/PreviewImage';
 import { radius } from '@/src/constants/theme';
 import { ThemedText } from '@/components/themed-text';
 import { DriverResults } from '@/src/components/base/DriverResults';
@@ -28,7 +28,7 @@ function NewsArticle({ slug }: { slug: string }) {
   const article = resource.data;
   return (
     <DriverScreen insetTop={false} title={article.title} description={article.summary}>
-      {article.thumbnail_url ? <Image source={article.thumbnail_url} style={styles.cover} contentFit="cover" /> : null}
+      {article.thumbnail_url && <PreviewImage uri={article.thumbnail_url} label={article.title} style={styles.cover} />}
       <ThemedText>{new Date(article.published_at).toLocaleDateString('vi-VN')}</ThemedText>
             <ThemedText style={styles.body}>{article.content}</ThemedText>
       <BaseButton label="Chia sẻ bài viết" icon="share-social-outline" secondary

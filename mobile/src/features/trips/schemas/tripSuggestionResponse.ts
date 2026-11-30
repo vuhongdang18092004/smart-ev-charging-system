@@ -1,0 +1,38 @@
+import { z } from 'zod';
+import { coordinatesSchema } from './tripDraftSchema';
+
+export const SUGGESTION_MODES = [
+  'NEARBY', 'NO_CHARGE_REQUIRED', 'SINGLE_STOP_POSSIBLE', 'MULTI_STOP_REQUIRED',
+  'NO_FEASIBLE_SINGLE_STOP', 'INSUFFICIENT_INITIAL_RANGE',
+] as const;
+
+const connector = z.looseObject({ id: z.uuid() });
+const station = z.looseObject({
+  station_id: z.uuid(),
+  station_name: z.string(),
+  address: z.string(),
+  compatible_connectors: z.array(connector.extend({ name: z.string(), code: z.string().nullable() })),
+  recommended_connector: connector.nullable(),
+  distance_from_origin_km: z.number().nullable(),
+  total_distance_km: z.number().nullable(),
+  charge_time_min: z.number().nullable(),
+  estimated_cost_vnd: z.number().nullable(),
+  rank: z.number().nullable(),
+});
+
+export const tripSuggestionResponseSchema = z.object({
+  success: z.literal(true),
+  data: z.looseObject({
+    suggestion_id: z.uuid(),
+    result: z.looseObject({
+      mode: z.enum(SUGGESTION_MODES),
+      trip_summary: z.looseObject({
+        initial_range_km: z.number(),
+        direct_distance_km: z.number().nullable(),
+      }),
+      polyline: z.array(coordinatesSchema.loose()),
+      stations: z.array(station),
+      corridor_stations: z.array(station),
+    }),
+  }),
+});

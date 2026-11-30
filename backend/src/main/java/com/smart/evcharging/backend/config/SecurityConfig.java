@@ -21,6 +21,10 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
+    private static final String TRIP_SUGGESTION = "/api/v1/trips/*/suggest-stations";
+    private static final String STATION_SUGGESTION = "/api/v1/suggestions/stations";
+    private static final String SAVE_TRIP = "/api/v1/trips";
+    private static final String PREVIEW_TRIP = "/api/v1/trips/preview";
     private static final String BLOG_MANAGEMENT = "/api/blog-posts/**";
     private static final String PUBLIC_BLOG = "/api/public/blog-posts/**";
     private static final String BLOG_APPROVE = "/api/blog-posts/*/approve";
@@ -52,6 +56,13 @@ public class SecurityConfig {
                         .requestMatchers(BLOG_MANAGEMENT).hasAnyRole("ADMIN", "OPERATOR")
                         .requestMatchers("/api/auth/me").hasAnyRole("ADMIN", "OPERATOR", "DRIVER")
                         .requestMatchers(HttpMethod.POST, "/api/operators").denyAll()
+                        .requestMatchers(HttpMethod.POST, TRIP_SUGGESTION, STATION_SUGGESTION, SAVE_TRIP, PREVIEW_TRIP).hasRole("DRIVER")
+                        .requestMatchers(HttpMethod.POST, "/api/feedback/images").hasRole("DRIVER")
+                        .requestMatchers(HttpMethod.GET, "/api/stations/*/reviews/me").hasRole("DRIVER")
+                        .requestMatchers(HttpMethod.POST, "/api/stations/*/reviews", "/api/stations/*/reports")
+                                .hasAnyRole("ADMIN", "USER", "DRIVER")
+                        .requestMatchers(HttpMethod.GET, "/api/stations/*/reviews", "/api/reviews/*")
+                                .hasAnyRole("ADMIN", "USER", "DRIVER")
                         .requestMatchers("/api/user-vehicles/**", "/api/vehicle-options").hasRole("DRIVER")
                         .requestMatchers(HttpMethod.GET, "/api/stations", "/api/stations/*").hasAnyRole("ADMIN", "USER", "OPERATOR", "DRIVER")
                         .requestMatchers(HttpMethod.GET, "/api/brands", "/api/operators", "/api/connector-types").hasAnyRole("ADMIN", "USER", "OPERATOR")
@@ -71,12 +82,15 @@ public class SecurityConfig {
         provider.setPasswordEncoder(PasswordEncoderFactories.createDelegatingPasswordEncoder());
 
         return base(http)
-                .securityMatcher(BLOG_MANAGEMENT, "/api/brands/**", "/api/vehicles-infor/**", "/api/user-vehicles/**", "/api/vehicle-options/**")
+                .securityMatcher(TRIP_SUGGESTION, STATION_SUGGESTION, SAVE_TRIP, PREVIEW_TRIP,
+                        BLOG_MANAGEMENT, "/api/brands/**", "/api/vehicles-infor/**", "/api/user-vehicles/**", "/api/vehicle-options/**")
                 .authenticationManager(new ProviderManager(provider))
                 .authorizeHttpRequests(rules -> rules
                         .requestMatchers(HttpMethod.POST, BLOG_APPROVE, BLOG_REJECT).hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, BLOG_SUBMIT).hasRole("OPERATOR")
                         .requestMatchers(BLOG_MANAGEMENT, "/api/brands/**", "/api/vehicles-infor/**").hasAnyRole("ADMIN", "OPERATOR")
+                        .requestMatchers(HttpMethod.POST, TRIP_SUGGESTION, STATION_SUGGESTION, SAVE_TRIP, PREVIEW_TRIP)
+                                .hasRole(DomainValues.DRIVER_AUTHORITY)
                         .requestMatchers("/api/user-vehicles/**").hasRole(DomainValues.DRIVER_AUTHORITY)
                         .requestMatchers(HttpMethod.GET, "/api/vehicle-options").hasRole(DomainValues.DRIVER_AUTHORITY)
                         .anyRequest().denyAll())

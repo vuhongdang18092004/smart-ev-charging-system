@@ -17,12 +17,18 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 @Slf4j
 @RestControllerAdvice
 @RequiredArgsConstructor
 public class GlobalExceptionHandler {
     private final MessageSource messages;
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiResponse<Void>> handleUploadSize(Locale locale) {
+        return response(HttpStatus.PAYLOAD_TOO_LARGE, ErrorCodes.FEEDBACK_IMAGE_TOO_LARGE, locale);
+    }
 
     @ExceptionHandler(AuthDeliveryException.class)
     public ResponseEntity<ApiResponse<Void>> handleAuthDelivery(Locale locale) {

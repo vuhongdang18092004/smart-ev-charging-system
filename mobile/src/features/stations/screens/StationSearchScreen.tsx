@@ -53,12 +53,13 @@ function StationSearch({ initialKeyword }: { initialKeyword: string }) {
           setShowFilters(true);
         }} />
       </View>
+      <BaseButton label="Xem dạng bản đồ" icon="map-outline" secondary
+        onPress={() => router.push({ pathname: '/station-map', params: { q: keyword } })} />
       {resource.status === 'ready' ? <>
         <ThemedText type="subtitle">{resource.data.total_elements} trạm phù hợp</ThemedText>
         {resource.data.content.length === 0 && <ThemedText>{DRIVER_COPY.emptyStations}</ThemedText>}
         {resource.data.content.map((station) => <StationCard key={station.id} station={station} />)}
         <DriverPagination page={page} totalPages={resource.data.total_pages} onChange={setPage} />
-        <BaseButton label="Xem dạng bản đồ" icon="map-outline" onPress={() => router.push({ pathname: '/station-map', params: { q: keyword } })} />
       </> : <DriverResults status={resource.status} retry={retry} />}
       <StationFilterSheet visible={showFilters} filters={draftFilters} onChange={setDraftFilters}
         onClose={() => setShowFilters(false)} onApply={() => {

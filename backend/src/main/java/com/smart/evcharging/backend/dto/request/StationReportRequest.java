@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.UUID;
 
 public record StationReportRequest(
-        @NotNull UUID driverId,
+        UUID driverId,
         UUID connectorTypeId,
         @NotNull @Pattern(regexp = DomainValues.REPORT_ISSUE_TYPES) String issueType,
         String note,
