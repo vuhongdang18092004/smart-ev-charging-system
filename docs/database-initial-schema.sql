@@ -345,7 +345,6 @@ CREATE TABLE public.station_reports (
 CREATE TABLE public.stations (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     operator_id uuid NOT NULL,
-    brand_id uuid NOT NULL,
     name character varying(200) NOT NULL,
     address character varying(500) NOT NULL,
     lat double precision NOT NULL,
@@ -868,13 +867,6 @@ CREATE INDEX idx_station_report_media_report ON public.station_report_media USIN
 
 
 --
--- Name: idx_stations_brand; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_stations_brand ON public.stations USING btree (brand_id) WHERE (deleted_at IS NULL);
-
-
---
 -- Name: idx_stations_lat_lng; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1162,14 +1154,6 @@ ALTER TABLE ONLY public.station_reports
 
 ALTER TABLE ONLY public.station_reports
     ADD CONSTRAINT station_reports_station_id_fkey FOREIGN KEY (station_id) REFERENCES public.stations(id) ON DELETE CASCADE;
-
-
---
--- Name: stations stations_brand_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.stations
-    ADD CONSTRAINT stations_brand_id_fkey FOREIGN KEY (brand_id) REFERENCES public.brands(id);
 
 
 --

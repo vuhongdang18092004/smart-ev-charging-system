@@ -58,7 +58,6 @@ export interface Operator {
 export interface Station {
   id: string;
   operator_id: string;
-  brand_id: string;
   name: string;
   address: string;
   lat: number;
@@ -77,6 +76,8 @@ export interface Station {
   avg_rating: number;
   rating_count: number;
   images: StationImage[];
+  price_per_kwh: number | null;
+  phone: string | null;
 }
 
 export interface Connector {
@@ -84,7 +85,6 @@ export interface Connector {
   station_id: string;
   connector_type_id: string;
   power_kw: number | null;
-  price_per_kwh: number | null;
   code: string | null;
   status: ConnectorStatus;
 }
@@ -106,7 +106,6 @@ export interface PaginatedResponse<T> {
 
 export interface StationFilters {
   keyword: string;
-  brandId: string;
   operatorId: string;
   status: string;
   locationType: string;
@@ -154,7 +153,8 @@ export interface AllowedBrandsRequest {
 }
 export interface StationRequest {
   operator_id?: string;
-  brand_id: string;
+  price_per_kwh?: number | null;
+  phone?: string;
   name: string;
   address: string;
   lat: number;
@@ -172,7 +172,6 @@ export interface StationRequest {
 export interface ConnectorRequest {
   connector_type_id: string;
   power_kw?: number | null;
-  price_per_kwh?: number | null;
   code?: string | null;
   status?: ConnectorStatus | null;
 }

@@ -76,17 +76,16 @@ class AuthIntegrationTests {
         AuthSessionResponse session = auth.login(new Login(email, "fixture-password-one", "web"));
         assertEquals("operator", session.user().role());
         assertBusinessCode("error.invalid-otp", () -> auth.reset(new Reset(email, code, "fixture-password-two")));
-        UUID brand = jdbc.sql("insert into brands(name) values(?) returning id")
-                .param("Fixture " + UUID.randomUUID()).query(UUID.class).single();
         UUID another = jdbc.sql("insert into users(name,email,password_hash,role) values(?,?,?,?) returning id")
                 .params("Other", UUID.randomUUID() + "@example.test", "fixture-only", "operator").query(UUID.class).single();
         String createStation = """
-                {"station":{"brand_id":"%s","name":"Fixture","address":"Fixture","lat":0,"lng":0}}
-                """.formatted(brand);
+                {"station":{"name":"Fixture","address":"Fixture","lat":0,"lng":0,"price_per_kwh":3500.25}}
+                """;
         assertEquals(201, request("/api/stations", "POST", createStation, session.accessToken()));
-        UUID owned = jdbc.sql("select id from stations where operator_id=? and brand_id=?")
-                .params(session.user().id(), brand).query(UUID.class).single();
-        UUID other = station(another, brand);
+        UUID owned = jdbc.sql("select id from stations where operator_id=?")
+                .param(session.user().id()).query(UUID.class).single();
+        assertEquals(new java.math.BigDecimal("3500.25"), stationPrice(owned));
+        UUID other = station(another);
         assertEquals(200, get("/api/stations/" + owned, session.accessToken()));
         assertEquals(404, get("/api/stations/" + other, session.accessToken()));
         assertEquals(404, request("/api/stations/" + other, "DELETE", "", session.accessToken()));
@@ -101,14 +100,15 @@ class AuthIntegrationTests {
         assertEquals(404, request("/api/connectors/" + connector, "DELETE", "", session.accessToken()));
         assertEquals(404, request("/api/stations/" + other + "/images/" + image, "DELETE", "", session.accessToken()));
         String replacement = """
-                {"operator_id":"%s","brand_id":"%s","name":"Fixture","address":"Fixture","lat":0,"lng":0}
-                """.formatted(another, brand);
+                {"operator_id":"%s","name":"Fixture","address":"Fixture","lat":0,"lng":0}
+                """.formatted(another);
         assertEquals(404, request("/api/stations/" + other, "PUT", replacement, session.accessToken()));
         assertEquals(403, request("/api/stations/" + owned, "PUT", replacement, session.accessToken()));
         assertEquals(200, request("/api/stations/" + owned, "PUT",
                 """
-                {"brand_id":"%s","name":"Renamed","address":"Fixture","lat":0,"lng":0}
-                """.formatted(brand), session.accessToken()));
+                {"name":"Renamed","address":"Fixture","lat":0,"lng":0,"price_per_kwh":0}
+                """, session.accessToken()));
+        assertEquals(new java.math.BigDecimal("0.00"), stationPrice(owned));
         assertEquals(204, request("/api/stations/" + owned, "DELETE", "", session.accessToken()));
         jdbc.sql("update users set status='banned' where id=?").param(session.user().id()).update();
         assertEquals(401, get("/api/auth/me", session.accessToken()));
@@ -134,10 +134,10 @@ class AuthIntegrationTests {
             UUID vehicle = jdbc.sql("insert into " + schema + ".user_vehicles(user_id,vehicle_info_id) values(?,?) returning id")
                     .params(driver, model).query(UUID.class).single();
 
-            assertEquals(7, org.flywaydb.core.Flyway.configure().dataSource(isolated).schemas(schema)
-                    .load().migrate().migrationsExecuted);
-            assertEquals(4L, jdbc.sql("select count(*) from pg_tables where schemaname=? "
-                    + "and tablename in ('vehicle_connector_types', 'trips', 'route_plans', 'route_stops')")
+            org.flywaydb.core.Flyway.configure().dataSource(isolated).schemas(schema).load().migrate();
+            assertEquals(6L, jdbc.sql("select count(*) from pg_tables where schemaname=? "
+                    + "and tablename in ('vehicle_connector_types', 'trips', 'route_plans', 'route_stops', "
+                    + "'ai_conversations', 'ai_messages')")
                     .param(schema).query(Long.class).single());
             assertEquals(1L, jdbc.sql("select count(*) from " + schema + ".vehicles_infor where id=? "
                     + "and consumption_kwh_per_km is null and ac_max_power_kw is null and dc_max_power_kw is null")
@@ -304,19 +304,21 @@ class AuthIntegrationTests {
         UUID type = connectorType("DC");
         jdbc.sql("insert into vehicle_connector_types values(?,?)").params(model,type).update();
         UUID stationId = jdbc.sql("""
-                insert into stations(operator_id,brand_id,name,address,lat,lng,access_type,price_per_kwh)
-                values(?,?,'Journey','Location',10,106.5,'open_to_all',4000) returning id
-                """).params(operator.user().id(),brand).query(UUID.class).single();
+                insert into stations(operator_id,name,address,lat,lng,access_type,price_per_kwh)
+                values(?,'Journey','Location',10,106.05,'open_to_all',4000) returning id
+                """).param(operator.user().id()).query(UUID.class).single();
         UUID connector = jdbc.sql("insert into connectors(station_id,connector_type_id,power_kw) values(?,?,100) returning id")
                 .params(stationId,type).query(UUID.class).single();
         var origin = new Point(10,106);
-        var stop = new Point(10,106.5);
+        var stop = new Point(10,106.05);
         var destination = new Point(10,108);
         when(vietMap.route(origin,destination)).thenReturn(new Route(220,180,List.of(origin,destination)));
         when(vietMap.route(origin,new Point(10,109))).thenThrow(new CustomBusinessException(
                 "error.suggestion-map-invalid", org.springframework.http.HttpStatus.BAD_GATEWAY));
         when(vietMap.route(origin,stop)).thenReturn(new Route(70,50,List.of(origin,stop)));
         when(vietMap.route(stop,destination)).thenReturn(new Route(170,130,List.of(stop,destination)));
+        when(vietMap.matrix(eq(origin),isNull(),eq(List.of(stop)))).thenReturn(
+                new Matrix(List.of(new DirectionalLegs(new Leg(70,50),null)),1));
         when(vietMap.matrix(eq(origin),eq(destination),anyList())).thenReturn(
                 new Matrix(List.of(new DirectionalLegs(new Leg(70,50),new Leg(170,130))),2));
         String token = driver.accessToken();
@@ -349,24 +351,46 @@ class AuthIntegrationTests {
         assertEquals(404,request("/api/v1/trips","POST",directSave,other.accessToken()));
         assertEquals(400,request("/api/v1/trips","POST",directSave.replace("}",",\"cost_vnd\":1}"),token));
         assertEquals(0L,savedTripsFor(driver.user().id()));
-        var saved = postData("/api/v1/trips",directSave,token,201);
-        assertEquals(10.0, savedRadius(saved));
-        assertEquals(saved.path("trip_id").asText(),postData("/api/v1/trips",directSave,token,201).path("trip_id").asText());
-        jdbc.sql("update trips set search_radius_km=12.5 where id=?")
-                .param(UUID.fromString(saved.path("trip_id").asText())).update();
-        assertEquals(200, request("/api/v1/trips/" + saved.path("trip_id").asText() + "/suggest-stations",
-                "POST", "", token));
+        assertEquals(422,request("/api/v1/trips","POST",directSave,token));
 
         var suggested = postData(url,body.replace("0.95","0.40,\"search_radius_km\":15"),token,200);
         assertEquals("SINGLE_STOP_POSSIBLE",suggested.path("result").path("mode").asText());
-        var chargingPlan = postData("/api/v1/trips/preview", """
-                {"suggestion_id":"%s","source":"manual","stops":[{"station_id":"%s","connector_id":"%s"}]}
-                """.formatted(suggested.path("suggestion_id").asText(),stationId,connector),token,200);
+        String singlePreview = """
+                {"suggestion_id":"%s","source":"suggested","stops":[{"station_id":"%s","connector_id":"%s"}]}
+                """.formatted(suggested.path("suggestion_id").asText(),stationId,connector);
+        var single = postData("/api/v1/trips/preview",singlePreview,token,200);
+        String singleSave = "{\"plan_id\":\"" + single.path("plan_id").asText() + "\"}";
+        assertEquals(422,request("/api/v1/trips","POST",singleSave,token));
+        assertEquals(422,request("/api/v1/trips/preview","POST",singlePreview.replace("suggested","manual"),token));
+        assertEquals(0L,savedTripsFor(driver.user().id()));
+
+        UUID laterStation = jdbc.sql("""
+                insert into stations(operator_id,name,address,lat,lng,access_type,price_per_kwh)
+                values(?,'Journey later','Location',10,107,'open_to_all',4000) returning id
+                """).param(operator.user().id()).query(UUID.class).single();
+        UUID laterConnector = jdbc.sql("insert into connectors(station_id,connector_type_id,power_kw) values(?,?,100) returning id")
+                .params(laterStation,type).query(UUID.class).single();
+        var later = new Point(10,107);
+        when(vietMap.route(origin,destination)).thenReturn(new Route(420,370,List.of(origin,destination)));
+        when(vietMap.route(stop,later)).thenReturn(new Route(170,150,List.of(stop,later)));
+        when(vietMap.route(later,destination)).thenReturn(new Route(180,170,List.of(later,destination)));
+        var multi = postData(url,body.replace("0.95","0.40,\"search_radius_km\":15"),token,200);
+        assertEquals("MULTI_STOP_REQUIRED",multi.path("result").path("mode").asText());
+        String manualPreview = """
+                {"suggestion_id":"%s","source":"manual","stops":[{"station_id":"%s","connector_id":"%s"},
+                    {"station_id":"%s","connector_id":"%s"}]}
+                """.formatted(multi.path("suggestion_id").asText(),stationId,connector,laterStation,laterConnector);
+        assertEquals(404,request("/api/v1/trips/preview","POST",manualPreview,other.accessToken()));
+        when(vietMap.route(later,destination)).thenReturn(new Route(300,250,List.of(later,destination)));
+        assertEquals(422,request("/api/v1/trips/preview","POST",manualPreview,token));
+        when(vietMap.route(later,destination)).thenReturn(new Route(180,170,List.of(later,destination)));
+        var chargingPlan = postData("/api/v1/trips/preview",manualPreview,token,200);
         String chargingSave = "{\"plan_id\":\"" + chargingPlan.path("plan_id").asText() + "\"}";
+        assertEquals(404,request("/api/v1/trips","POST",chargingSave,other.accessToken()));
         jdbc.sql("alter table route_stops add constraint fixture_reject_stop check (connector_id <> '" + connector + "')").update();
         try {
             assertEquals(409,request("/api/v1/trips","POST",chargingSave,token));
-            assertEquals(1L,savedTripsFor(driver.user().id()));
+            assertEquals(0L,savedTripsFor(driver.user().id()));
             assertEquals(0L,jdbc.sql("select count(*) from route_plans where id=?")
                     .param(UUID.fromString(chargingPlan.path("plan_id").asText())).query(Long.class).single());
         } finally {
@@ -374,9 +398,14 @@ class AuthIntegrationTests {
         }
         var charged = postData("/api/v1/trips",chargingSave,token,201);
         assertEquals(15.0, savedRadius(charged));
-        assertEquals(1L,jdbc.sql("select count(*) from route_stops where route_plan_id=?")
-                .param(UUID.fromString(charged.path("route_plan_id").asText())).query(Long.class).single());
-        assertEquals(2L,savedTripsFor(driver.user().id()));
+        assertEquals(charged.path("trip_id").asText(),postData("/api/v1/trips",chargingSave,token,201).path("trip_id").asText());
+        assertEquals(List.of(stationId, laterStation),jdbc.sql("select station_id from route_stops where route_plan_id=? order by sequence")
+                .param(UUID.fromString(charged.path("route_plan_id").asText())).query(UUID.class).list());
+        assertEquals(1L,savedTripsFor(driver.user().id()));
+        jdbc.sql("update trips set search_radius_km=12.5 where id=?")
+                .param(UUID.fromString(charged.path("trip_id").asText())).update();
+        assertEquals(200, request("/api/v1/trips/" + charged.path("trip_id").asText() + "/suggest-stations",
+                "POST", "", token));
     }
 
     private long savedTripsFor(UUID driver) {
@@ -404,9 +433,7 @@ class AuthIntegrationTests {
         AuthSessionResponse driver = fixtureSession("driver");
         AuthSessionResponse other = fixtureSession("driver");
         AuthSessionResponse operator = fixtureSession("operator");
-        UUID brand = jdbc.sql("insert into brands(name) values(?) returning id")
-                .param("Feedback " + UUID.randomUUID()).query(UUID.class).single();
-        UUID stationId = station(operator.user().id(), brand);
+        UUID stationId = station(operator.user().id());
         String path = "/api/stations/" + stationId;
         String token = driver.accessToken();
         String review = """
@@ -453,9 +480,9 @@ class AuthIntegrationTests {
         UUID connector = connectorType("DC");
         jdbc.sql("insert into vehicle_connector_types values(?,?)").params(vehicle,connector).update();
         UUID station = jdbc.sql("""
-                insert into stations(operator_id,brand_id,name,address,lat,lng,access_type,price_per_kwh)
-                values(?,?,'Route Fixture','Location',10,106.5,'open_to_all',4000) returning id
-                """).params(operator.user().id(),brand).query(UUID.class).single();
+                insert into stations(operator_id,name,address,lat,lng,access_type,price_per_kwh)
+                values(?,'Route Fixture','Location',10,106.05,'open_to_all',4000) returning id
+                """).param(operator.user().id()).query(UUID.class).single();
         jdbc.sql("""
                 insert into connectors(station_id,connector_type_id,power_kw,status)
                 values(?,?,100,'occupied'),(?,?,100,'maintenance')
@@ -467,7 +494,7 @@ class AuthIntegrationTests {
         String endpoint = "/api/v1/trips/" + trip + "/suggest-stations";
         Point a = new Point(10,106), b = new Point(10,108);
         when(vietMap.route(a,b)).thenReturn(new Route(260,180,List.of(a,b)));
-        when(vietMap.matrix(a,b,List.of(new Point(10,106.5))))
+        when(vietMap.matrix(a,b,List.of(new Point(10,106.05))))
                 .thenReturn(new Matrix(List.of(new DirectionalLegs(new Leg(75,50),new Leg(190,130))),2));
 
         assertEquals(401,request(endpoint,"POST","",null));
@@ -650,9 +677,14 @@ class AuthIntegrationTests {
         }
     }
 
-    private UUID station(UUID operator, UUID brand) {
-        return jdbc.sql("insert into stations(operator_id,brand_id,name,address,lat,lng) values(?,?, 'Fixture','Fixture',0,0) returning id")
-                .params(operator, brand).query(UUID.class).single();
+    private UUID station(UUID operator) {
+        return jdbc.sql("insert into stations(operator_id,name,address,lat,lng) values(?, 'Fixture','Fixture',0,0) returning id")
+                .param(operator).query(UUID.class).single();
+    }
+
+    private java.math.BigDecimal stationPrice(UUID station) {
+        return jdbc.sql("select price_per_kwh from stations where id=?")
+                .param(station).query(java.math.BigDecimal.class).single();
     }
 
     private String capturedCode() {

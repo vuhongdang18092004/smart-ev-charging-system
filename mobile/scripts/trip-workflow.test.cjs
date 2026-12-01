@@ -134,3 +134,16 @@ test('development logger filters values before sending them to the Console', (co
     access_token: '[redacted]', api_key: '[redacted]', initial_soc: 0.2, stations: { count: 1 },
   } });
 });
+
+test('only multi-stop mode can plan manually and save a verified manual preview', () => {
+  const { SUGGESTION_MODES } = loadSource(trips('schemas/tripSuggestionResponse.ts'));
+  const { tripPlanActions } = loadSource(trips('utils/tripPlanActions.ts'));
+  assert.equal(SUGGESTION_MODES.length, 6);
+  for (const mode of SUGGESTION_MODES) {
+    const manual = mode === 'MULTI_STOP_REQUIRED';
+    assert.deepEqual(tripPlanActions(mode), { manual, save: false });
+    assert.deepEqual(tripPlanActions(mode, 'suggested'), { manual, save: false });
+    assert.deepEqual(tripPlanActions(mode, 'manual'), { manual, save: manual });
+  }
+  assert.deepEqual(tripPlanActions(undefined, 'manual'), { manual: false, save: false });
+});

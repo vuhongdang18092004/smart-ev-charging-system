@@ -23,7 +23,11 @@ export function useCurrentPosition() {
         setLocationError('Hãy bật dịch vụ vị trí trên thiết bị và thử lại.');
         return;
       }
-      const { coords } = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const { coords, timestamp } = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      if (!Number.isFinite(timestamp) || Date.now() - timestamp > 90_000 || timestamp - Date.now() > 10_000
+          || !(Math.abs(coords.latitude) <= 90) || !(Math.abs(coords.longitude) <= 180)) {
+        throw new Error('Invalid or stale position');
+      }
       const point: MapPoint = [coords.longitude, coords.latitude];
       setLocation(point);
       return point;

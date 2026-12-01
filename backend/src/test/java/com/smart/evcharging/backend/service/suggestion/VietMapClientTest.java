@@ -77,6 +77,40 @@ class VietMapClientTest {
         }
     }
 
+    @Test
+    void resolvesUniquePlaceAndRejectsAmbiguityWithoutSecondCall() throws Exception {
+        var ambiguous = response(200, """
+                [{"ref_id":"geocode:a","display":"Campus A"},{"ref_id":"geocode:b","display":"Campus B"}]
+                """);
+        var unique = response(200, """
+                [{"ref_id":"geocode:a","display":"Campus A"}]
+                """);
+        var point = response(200, """
+                {"lat":21.0,"lng":105.8}
+                """);
+        doReturn(ambiguous,unique,point).when(http).send(any(),any(HttpResponse.BodyHandler.class));
+        assertEquals(List.of("Campus A","Campus B"),client.resolvePlace("Campus", () -> {}).options());
+        var place = client.resolvePlace("Campus A", () -> {});
+        assertEquals(21.0,place.point().latitude());
+        assertEquals(105.8,place.point().longitude());
+        var request = ArgumentCaptor.forClass(HttpRequest.class);
+        verify(http,times(3)).send(request.capture(),any(HttpResponse.BodyHandler.class));
+        assertEquals("/api/search/v4",request.getAllValues().get(0).uri().getPath());
+        assertEquals("/api/place/v4",request.getValue().uri().getPath());
+        assertTrue(query(request.getValue()).contains("refid=geocode:a"));
+    }
+
+    @Test
+    void handlesLocationLimitAndTimeoutWithoutExposingProviderBody() throws Exception {
+        doReturn(response(423,"test-only")).doThrow(new HttpTimeoutException("test-only"))
+                .when(http).send(any(),any(HttpResponse.BodyHandler.class));
+        for (int status : List.of(503,504)) {
+            var error = assertThrows(CustomBusinessException.class, () -> client.resolvePlace("Campus", () -> {}));
+            assertEquals(status,error.getStatus().value());
+            assertFalse(error.getMessage().contains("test-only"));
+        }
+    }
+
     private static String query(HttpRequest request) {
         return URLDecoder.decode(request.uri().getRawQuery(),StandardCharsets.UTF_8);
     }

@@ -52,6 +52,17 @@ dotenv:
   filename: .env
 
 app:
+  ai:
+    api-key: ${GEMINI_API_KEY:}
+    model: ${GEMINI_MODEL:}
+    workers: ${AI_WORKERS:4}
+    queue-capacity: ${AI_QUEUE_CAPACITY:16}
+    max-subscriptions: ${AI_MAX_SUBSCRIPTIONS:32}
+    context-messages: ${AI_CONTEXT_MESSAGES:20}
+    context-token-budget: ${AI_CONTEXT_TOKEN_BUDGET:18000}
+    max-output-tokens: ${AI_MAX_OUTPUT_TOKENS:1024}
+    confirmation-ttl-seconds: ${AI_CONFIRMATION_TTL_SECONDS:300}
+    generation-timeout-seconds: ${AI_GENERATION_TIMEOUT_SECONDS:60}
   cloudinary-url: ${CLOUDINARY_URL:}
   auth:
     enabled: ${AUTH_ENABLED:false}

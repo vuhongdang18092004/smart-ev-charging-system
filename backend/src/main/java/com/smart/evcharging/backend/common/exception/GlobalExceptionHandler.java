@@ -11,6 +11,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
@@ -69,7 +70,7 @@ public class GlobalExceptionHandler {
     }
 
     private ResponseEntity<ApiResponse<Void>> response(HttpStatusCode status, String code, Locale locale) {
-        return ResponseEntity.status(status).body(body(code, locale));
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON).body(body(code, locale));
     }
 
     private ApiResponse<Void> body(String code, Locale locale) {

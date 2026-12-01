@@ -65,14 +65,10 @@ public class StationSuggestionServiceImpl implements StationSuggestionService {
         if (trip.destination() == null) return nearby(trip, energy, searchRadius, weights, topK, locale);
 
         Route route = map.route(trip.origin(), trip.destination());
-        CorridorFilter geometry;
-        try {
-            geometry = new CorridorFilter(route);
-        } catch (IllegalArgumentException ex) {
-            throw new CustomBusinessException(ErrorCodes.SUGGESTION_MAP_INVALID, HttpStatus.BAD_GATEWAY);
-        }
         double length = route.distanceKm();
         Mode mode = classify(energy, length);
+        boolean single = mode == SINGLE_STOP_POSSIBLE;
+        CorridorFilter geometry = single ? null : corridorGeometry(route);
         long minimum = (long) Math.ceil(Math.max(0, length - energy.initialRange()) / energy.postChargeRange());
         boolean direct = mode == NO_CHARGE_REQUIRED;
         TripSummary summary = new TripSummary(length, route.minutes(), energy.initialSoc(), energy.targetSoc(),
@@ -80,21 +76,23 @@ public class StationSuggestionServiceImpl implements StationSuggestionService {
                 minimum, direct ? energy.socAfter(energy.initialSoc(), length) : null,
                 direct ? Math.max(0, energy.initialRange() - length) : null);
         boolean manual = mode == MULTI_STOP_REQUIRED || mode == INSUFFICIENT_INITIAL_RANGE;
-        Bounds bounds = CorridorFilter.bounds(direct ? List.of(trip.destination()) : route.points(), searchRadius);
-        Map<UUID, List<Port>> grouped = new LinkedHashMap<>();
-        for (Port port : repository.ports(trip, bounds)) {
-            if (port.point().valid()) grouped.computeIfAbsent(port.stationId(), ignored -> new ArrayList<>()).add(port);
+        double radius = single ? Math.min(searchRadius, energy.initialRange()) : searchRadius;
+        Bounds bounds = CorridorFilter.bounds(single ? List.of(trip.origin())
+                : direct ? List.of(trip.destination()) : route.points(), radius);
+        if (single) {
+            log.debug("Station suggestion branch={} strategy=ORIGIN_RADIUS r0Km={} r1Km={} directKm={} searchRadiusKm={} effectiveRadiusKm={}",
+                    mode, energy.initialRange(), energy.postChargeRange(), length, searchRadius, radius);
         }
-        List<Candidate> candidates = grouped.values().stream().map(ports -> candidate(ports, trip, geometry))
-                .filter(c -> (direct ? c.toDestination() : c.projection().distanceToRouteKm()) <= searchRadius)
-                .sorted(Comparator.comparingDouble((Candidate c) -> c.projection().distanceAlongRouteKm())
-                        .thenComparing(c -> c.port().stationId())).toList();
+        var grouped = compatiblePorts(trip, bounds);
+        List<Candidate> candidates = single ? withinOriginRadius(grouped, trip, radius)
+                : grouped.values().stream().map(ports -> candidate(ports, trip, geometry))
+                        .filter(c -> (direct ? c.toDestination() : c.projection().distanceToRouteKm()) <= radius)
+                        .sorted(Comparator.comparingDouble((Candidate c) -> c.projection().distanceAlongRouteKm())
+                                .thenComparing(c -> c.port().stationId())).toList();
+        if (single) log.debug("Single-stop candidates compatibleInBounds={} withinRadius={}", grouped.size(), candidates.size());
         Evaluation evaluation = manual ? new Evaluation() : evaluate(candidates, trip, energy, route, direct, weights);
         List<Ranked<Result>> ranked = StationRanker.rank(evaluation.options, weights, topK);
-        if (mode == SINGLE_STOP_POSSIBLE && ranked.isEmpty()) {
-            mode = NO_FEASIBLE_SINGLE_STOP;
-            manual = true;
-        }
+        if (single && ranked.isEmpty()) mode = NO_FEASIBLE_SINGLE_STOP;
         List<Station> stations = new ArrayList<>();
         for (var rank : ranked) stations.add(view(rank.option().value().candidate(), rank, stations.size() + 1, length));
         List<Station> corridor = manual ? candidates.stream().map(c -> view(c, null, null, length)).toList() : List.of();
@@ -104,9 +102,16 @@ public class StationSuggestionServiceImpl implements StationSuggestionService {
             reserve = new ReservePoint(point.point().latitude(), point.point().longitude(),
                     point.distanceAlongRouteKm(), point.segmentIndex());
         }
+        if (single && log.isDebugEnabled()) {
+            log.debug("Single-stop result mode={} energyRejected={} unreachable={} feasible={} rankable={} returned={}",
+                    mode, evaluation.energyRejected, evaluation.unreachable, evaluation.feasible, evaluation.rankable, stations.size());
+            for (Station station : stations) {
+                log.debug("Single-stop option rank={} detourKm={} wsm={}", station.rank(), station.detourKm(), station.wsmScore());
+            }
+        }
         String source = direct ? "GEOGRAPHIC_DESTINATION_APPROXIMATION"
-                : evaluation.elements > 0 ? "VIETMAP_MATRIX" : "VIETMAP_ROUTE_CORRIDOR";
-        Metadata meta = new Metadata(grouped.size(), direct ? 0 : candidates.size(), candidates.size(),
+                : evaluation.elements > 0 ? "VIETMAP_MATRIX" : single ? "ORIGIN_RADIUS" : "VIETMAP_ROUTE_CORRIDOR";
+        Metadata meta = new Metadata(grouped.size(), direct || single ? 0 : candidates.size(), candidates.size(),
                 evaluation.evaluated, evaluation.feasible, evaluation.rankable, stations.size(), evaluation.truncated,
                 evaluation.elements, evaluation.unreachable, evaluation.energyRejected, evaluation.missingTime,
                 evaluation.missingCost, source, "CONSTANT_POWER_ESTIMATE", "UNKNOWN_EXCLUDED_FROM_TOTAL", Instant.now());
@@ -122,18 +127,9 @@ public class StationSuggestionServiceImpl implements StationSuggestionService {
     private StationSuggestionResponse nearby(Trip trip, Energy energy, double radius, Weights weights, int topK, Locale locale) {
         boolean insufficient = energy.initialSoc() <= energy.reserveSoc();
         Mode mode = insufficient ? INSUFFICIENT_INITIAL_RANGE : NEARBY;
-        Map<UUID, List<Port>> grouped = new LinkedHashMap<>();
-        if (!insufficient) {
-            Bounds bounds = CorridorFilter.bounds(List.of(trip.origin()), radius);
-            for (Port port : repository.ports(trip, bounds)) {
-                if (port.point().valid()) grouped.computeIfAbsent(port.stationId(), ignored -> new ArrayList<>()).add(port);
-            }
-        }
-        var candidates = grouped.values().stream().map(ports -> new Candidate(ports, null,
-                CorridorFilter.distance(trip.origin(), ports.getFirst().point()), 0))
-                .filter(candidate -> candidate.fromOrigin() <= radius)
-                .sorted(Comparator.comparingDouble(Candidate::fromOrigin).thenComparing(candidate -> candidate.port().stationId()))
-                .toList();
+        Map<UUID, List<Port>> grouped = insufficient ? Map.of()
+                : compatiblePorts(trip, CorridorFilter.bounds(List.of(trip.origin()), radius));
+        var candidates = withinOriginRadius(grouped, trip, radius);
         var evaluation = evaluate(candidates, trip, energy, null, false, weights);
         var ranked = StationRanker.rank(evaluation.options, weights, topK);
         List<Station> stations = new ArrayList<>();
@@ -146,6 +142,32 @@ public class StationSuggestionServiceImpl implements StationSuggestionService {
                 "CONSTANT_POWER_ESTIMATE", "UNKNOWN_EXCLUDED_FROM_TOTAL", Instant.now());
         return new StationSuggestionResponse(null, mode, messages.getMessage("suggestion." + mode.name().toLowerCase(Locale.ROOT),
                 new Object[]{null, 0}, locale), false, summary, List.of(), null, List.copyOf(stations), List.of(), weights, meta);
+    }
+
+    private static CorridorFilter corridorGeometry(Route route) {
+        try {
+            return new CorridorFilter(route);
+        } catch (IllegalArgumentException ex) {
+            throw new CustomBusinessException(ErrorCodes.SUGGESTION_MAP_INVALID, HttpStatus.BAD_GATEWAY);
+        }
+    }
+
+    private Map<UUID, List<Port>> compatiblePorts(Trip trip, Bounds bounds) {
+        Map<UUID, List<Port>> grouped = new LinkedHashMap<>();
+        for (Port port : repository.ports(trip, bounds)) {
+            if (port.point().valid()) grouped.computeIfAbsent(port.stationId(), ignored -> new ArrayList<>()).add(port);
+        }
+        return grouped;
+    }
+
+    private static List<Candidate> withinOriginRadius(Map<UUID, List<Port>> grouped, Trip trip, double radius) {
+        return grouped.values().stream().map(ports -> {
+            Point point = ports.getFirst().point();
+            return new Candidate(ports, null, CorridorFilter.distance(trip.origin(), point),
+                    trip.destination() == null ? 0 : CorridorFilter.distance(point, trip.destination()));
+        }).filter(c -> c.fromOrigin() <= radius)
+                .sorted(Comparator.comparingDouble(Candidate::fromOrigin).thenComparing(c -> c.port().stationId()))
+                .toList();
     }
 
     public static Mode classify(Energy energy, double distance) {
@@ -169,6 +191,10 @@ public class StationSuggestionServiceImpl implements StationSuggestionService {
                 : preselect(eligible, trip, settings.maxMatrixCandidates());
         result.truncated = selected.size() < eligible.size();
         result.evaluated = selected.size();
+        if (!nearby && !direct) {
+            log.debug("Single-stop pre-Matrix energyEligible={} matrixCandidates={} truncated={}",
+                    eligible.size(), selected.size(), result.truncated);
+        }
         Matrix matrix = direct || selected.isEmpty() ? new Matrix(List.of(), 0)
                 : map.matrix(trip.origin(), trip.destination(), selected.stream().map(c -> c.port().point()).toList());
         result.elements = matrix.requestedElements();
@@ -211,9 +237,9 @@ public class StationSuggestionServiceImpl implements StationSuggestionService {
 
     private static List<Candidate> preselect(List<Candidate> candidates, Trip trip, int limit) {
         if (candidates.size() <= limit) return candidates;
-        // Reserve one place per occupied section of the projected charging region before filling by quality.
-        double start = candidates.getFirst().projection().distanceAlongRouteKm();
-        double width = (candidates.getLast().projection().distanceAlongRouteKm() - start) / limit;
+        // Reserve one place per occupied section of the radial charging region before filling by quality.
+        double start = candidates.getFirst().fromOrigin();
+        double width = (candidates.getLast().fromOrigin() - start) / limit;
         Comparator<Candidate> order = Comparator.<Candidate>comparingDouble(c -> c.fromOrigin() + c.toDestination())
                 .thenComparing(c -> c.port().price() == null)
                 .thenComparing(Comparator.comparingDouble((Candidate c) -> bestPower(c, trip)).reversed())
@@ -221,7 +247,7 @@ public class StationSuggestionServiceImpl implements StationSuggestionService {
         var sorted = candidates.stream().sorted(order).toList();
         var bins = new TreeMap<Integer, Candidate>();
         for (Candidate c : sorted) {
-            int bin = width > 0 ? Math.min(limit - 1, (int) ((c.projection().distanceAlongRouteKm() - start) / width)) : 0;
+            int bin = width > 0 ? Math.min(limit - 1, (int) ((c.fromOrigin() - start) / width)) : 0;
             bins.putIfAbsent(bin, c);
         }
         var selected = new LinkedHashSet<>(bins.values());
@@ -270,8 +296,8 @@ public class StationSuggestionServiceImpl implements StationSuggestionService {
                 c.ports().stream().map(StationSuggestionServiceImpl::connector).toList(), c.ports().size(), available,
                 r == null ? null : connector(r.port()), r == null ? null : r.charge().vehiclePower(),
                 r == null ? null : r.charge().effectivePower(), r == null ? null : r.inbound(),
-                road ? r.outbound() : null, c.fromOrigin(), c.projection() == null ? null : c.toDestination(),
-                totalKm, totalKm == null || c.projection() == null ? null : totalKm - length,
+                road ? r.outbound() : null, c.fromOrigin(), c.projection() == null && (r == null || r.outbound() == null) ? null : c.toDestination(),
+                totalKm, totalKm == null || r.outbound() == null ? null : totalKm - length,
                 road ? r.driving() : null, r == null ? null : r.charge().minutes(), null,
                 road ? r.totalTime() : null, r == null ? null : r.charge().energy(),
                 r == null ? null : r.soc().arrival(), r == null ? null : r.soc().departure(),

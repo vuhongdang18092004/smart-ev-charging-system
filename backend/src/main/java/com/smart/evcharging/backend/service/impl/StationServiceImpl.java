@@ -34,25 +34,40 @@ public class StationServiceImpl extends BaseServiceImpl<Station, UUID> implement
     private final StationRepository stations;
     private final ConnectorRepository connectors;
     private final ConnectorTypeRepository connectorTypes;
-    private final BrandRepository brands;
     private final UserAccountRepository users;
     private final OperatorProfileRepository profiles;
 
     public StationServiceImpl(StationRepository stations, ConnectorRepository connectors,
-            ConnectorTypeRepository connectorTypes, BrandRepository brands, UserAccountRepository users,
+            ConnectorTypeRepository connectorTypes, UserAccountRepository users,
             OperatorProfileRepository profiles) {
         super(stations);
         this.stations = stations;
         this.connectors = connectors;
         this.connectorTypes = connectorTypes;
-        this.brands = brands;
         this.users = users;
         this.profiles = profiles;
     }
 
     @Override
     public PaginatedResponse<StationResponse> search(StationFilter filter, Pageable pageable) {
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        boolean driver = authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(role -> role.getAuthority().equals("ROLE_DRIVER"));
+        return search(filter, pageable, filter.advanced() || driver);
+    }
+
+    @Override
+    public PaginatedResponse<StationResponse> search(StationFilter filter, Pageable pageable, boolean activeOperatorsOnly) {
+        int coordinates = (filter.latitude() == null ? 0 : 1) + (filter.longitude() == null ? 0 : 1)
+                + (filter.radiusKm() == null ? 0 : 1);
+        if ((coordinates != 0 && coordinates != 3)
+                || invalidRange(filter.minPowerKw(), filter.maxPowerKw(), false)
+                || invalidRange(filter.minPricePerKwh(), filter.maxPricePerKwh(),
+                        Boolean.TRUE.equals(filter.minPriceExclusive()) || Boolean.TRUE.equals(filter.maxPriceExclusive()))) {
+            throw invalidReference(ErrorCodes.INVALID_REQUEST);
+        }
         Specification<Station> matches = active();
+        if (activeOperatorsOnly) matches = matches.and(StationSearchFilters.verified(filter));
         if (filter.keyword() != null && !filter.keyword().isBlank()) {
             String keyword = filter.keyword().strip().toLowerCase(Locale.ROOT)
                     .replace("!", "!!").replace("%", "!%").replace("_", "!_");
@@ -60,9 +75,6 @@ public class StationServiceImpl extends BaseServiceImpl<Station, UUID> implement
             matches = matches.and((root, query, cb) -> cb.or(
                     cb.like(cb.lower(root.get("name")), pattern, '!'),
                     cb.like(cb.lower(root.get("address")), pattern, '!')));
-        }
-        if (filter.brandId() != null) {
-            matches = matches.and((root, query, cb) -> cb.equal(root.get("brand").get("id"), filter.brandId()));
         }
         UUID ownerId = currentOperatorId();
         UUID operatorId = ownerId == null ? filter.operatorId() : ownerId;
@@ -80,6 +92,10 @@ public class StationServiceImpl extends BaseServiceImpl<Station, UUID> implement
         }
         Pageable stablePage = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by("name", "id"));
         return PaginatedResponse.from(stations.findAll(matches, stablePage).map(StationServiceImpl::toStation));
+    }
+
+    private static boolean invalidRange(java.math.BigDecimal min, java.math.BigDecimal max, boolean exclusive) {
+        return min != null && max != null && (min.compareTo(max) > 0 || exclusive && min.compareTo(max) == 0);
     }
 
     @Override
@@ -251,8 +267,6 @@ public class StationServiceImpl extends BaseServiceImpl<Station, UUID> implement
         if (ownerId == null) throw invalidReference(ErrorCodes.INVALID_OPERATOR);
         station.setOperator(users.findByIdAndRoleAndDeletedAtIsNull(ownerId, DomainValues.OPERATOR)
                 .orElseThrow(() -> invalidReference(ErrorCodes.INVALID_OPERATOR)));
-        station.setBrand(brands.findById(request.brandId())
-                .orElseThrow(() -> invalidReference(ErrorCodes.INVALID_BRAND)));
         station.setName(request.name().strip());
         station.setAddress(request.address().strip());
         station.setLat(request.lat());
@@ -321,7 +335,7 @@ public class StationServiceImpl extends BaseServiceImpl<Station, UUID> implement
     }
 
     private static StationResponse toStation(Station station) {
-        return new StationResponse(station.getId(), station.getOperator().getId(), station.getBrand().getId(),
+        return new StationResponse(station.getId(), station.getOperator().getId(),
                 station.getName(), station.getAddress(), station.getLat(), station.getLng(), station.getStatus(),
                 station.getIs24_7(), station.getOpeningTime(), station.getClosingTime(), station.getAccessType(),
                 station.getSourceUrl(), station.getLastSyncedAt(), station.getCreatedAt(), station.getUpdatedAt(),

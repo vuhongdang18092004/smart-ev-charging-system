@@ -69,12 +69,6 @@ export function ConnectorFields({
         inputMode="decimal"
         defaultValue={connector?.power_kw ?? ""}
       />
-      <BaseInput
-        label={COPY.price}
-        name={`${prefix}price_per_kwh`}
-        inputMode="decimal"
-        defaultValue={connector?.price_per_kwh ?? ""}
-      />
     </div>
   );
 }

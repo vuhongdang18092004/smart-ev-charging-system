@@ -12,7 +12,6 @@ import java.util.UUID;
 
 public record StationRequest(
         UUID operatorId,
-        @NotNull UUID brandId,
         @NotBlank @Size(max = 200) String name,
         @NotBlank @Size(max = 500) String address,
         @NotNull @DecimalMin("-90") @DecimalMax("90") Double lat,

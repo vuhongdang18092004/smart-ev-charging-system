@@ -8,6 +8,11 @@ import { stationService } from '@/src/features/stations/services/stationService'
 import { useApiResource } from '@/src/hooks/useApiResource';
 import { ApiError } from '@/src/lib/api/apiError';
 import { useAuth } from '@/src/providers/AuthProvider';
+import { BaseButton } from '@/src/components/base/BaseButton';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { axiosClient } from '@/src/lib/api/axiosClient';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { readFavorites } from '../services/favoriteStorage';
 import { useFavorites } from '../hooks/useFavorites';
 
 export function FavoritesScreen() {
@@ -17,8 +22,23 @@ export function FavoritesScreen() {
 
 function Favorites({ userId }: { userId: string }) {
   const { ids, busy, error, toggle, retry } = useFavorites(userId);
+  const client=useQueryClient();
+  const importKey=['favorites-legacy',userId];
+  const marker='chargeops.favorites.imported.'+userId;
+  const legacy=useQuery({queryKey:importKey,queryFn:async()=>
+    await AsyncStorage.getItem(marker) ? [] : readFavorites(userId)});
+  const restoreLegacy=useMutation({mutationFn:async()=>{
+    for(const id of legacy.data??[]) await axiosClient.put('/v1/favorites/'+id);
+    await AsyncStorage.setItem(marker,'1');
+  },onSuccess:()=>{
+    void client.invalidateQueries({queryKey:importKey});
+    void client.invalidateQueries({queryKey:['favorites',userId]});
+  }});
   return (
-    <DriverScreen title="Trạm sạc yêu thích" description="Danh sách lưu trên thiết bị này." insetTop={false}>
+    <DriverScreen title="Trạm sạc yêu thích" description="Danh sách đồng bộ theo tài khoản." insetTop={false}>
+      {!!legacy.data?.length && <BaseButton secondary label="Nhập danh sách cũ từ thiết bị"
+        disabled={restoreLegacy.isPending} onPress={()=>restoreLegacy.mutate()} />}
+      {restoreLegacy.isError && <ThemedText accessibilityRole="alert">Chưa nhập được toàn bộ danh sách cũ. Bạn có thể thử lại.</ThemedText>}
       {error && <ThemedText accessibilityRole="alert">{error}</ThemedText>}
       {ids ? <FavoriteStations ids={ids} remove={busy ? undefined : (id) => void toggle(id)} />
         : <DriverResults status={error ? 'error' : 'loading'} retry={retry} />}

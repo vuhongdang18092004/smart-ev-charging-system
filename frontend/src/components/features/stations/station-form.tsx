@@ -9,6 +9,7 @@ import {
   STATION_ACCESS,
   STATION_DEFAULTS,
   STATION_STATUSES,
+  STATION_PHONE_MAX_LENGTH,
   TIME_MAX_LENGTH,
   TIME_PLACEHOLDER,
 } from "@/constants/management";
@@ -37,7 +38,6 @@ const imagePrefix = (row: number) => `image-${row}-`;
 export function StationForm({
   station,
   operatorLocked,
-  brands,
   operators,
   types,
   onSuccess,
@@ -98,12 +98,21 @@ export function StationForm({
           maxLength={500}
           defaultValue={station?.address}
         />
-        <BaseSelect
-          label={COPY.brand}
-          name="brand_id"
-          required
-          defaultValue={station?.brand_id ?? ""}
-          options={[{ value: "", label: COPY.select }, ...namedOptions(brands)]}
+        <BaseInput
+          label={COPY.price}
+          name="price_per_kwh"
+          type="number"
+          inputMode="decimal"
+          step="0.01"
+          min="0"
+          defaultValue={station?.price_per_kwh ?? ""}
+        />
+        <BaseInput
+          label={COPY.phone}
+          name="phone"
+          type="tel"
+          maxLength={STATION_PHONE_MAX_LENGTH}
+          defaultValue={station?.phone ?? ""}
         />
         {!operatorLocked && (
           <BaseSelect

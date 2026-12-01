@@ -25,6 +25,11 @@ export interface SuggestionStation {
   recommended_connector: { id: string } | null;
   distance_from_origin_km: number | null;
   total_distance_km: number | null;
+  drive_time_min: number | null;
+  energy_needed_kwh: number | null;
+  soc_on_arrival: number | null;
+  soc_on_departure: number | null;
+  soc_at_destination: number | null;
   charge_time_min: number | null;
   estimated_cost_vnd: number | null;
   rank: number | null;
@@ -50,6 +55,7 @@ export interface TripPlanInput {
 
 export interface TripPlanPreview {
   plan_id: string;
+  source: TripPlanInput['source'];
   polyline: Coordinates[];
   distance_km: number;
   estimated_minutes: number;

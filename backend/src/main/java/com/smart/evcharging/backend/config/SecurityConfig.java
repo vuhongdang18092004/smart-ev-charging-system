@@ -3,12 +3,14 @@ package com.smart.evcharging.backend.config;
 import com.smart.evcharging.backend.common.constants.DomainValues;
 import com.smart.evcharging.backend.repository.UserAccountRepository;
 import com.smart.evcharging.backend.repository.AuthSessionRepository;
+import jakarta.servlet.DispatcherType;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.ProviderManager;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -21,6 +23,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
+    private static final String AI_SUPPORT = "/api/v1/ai/**";
     private static final String TRIP_SUGGESTION = "/api/v1/trips/*/suggest-stations";
     private static final String STATION_SUGGESTION = "/api/v1/suggestions/stations";
     private static final String SAVE_TRIP = "/api/v1/trips";
@@ -47,6 +50,15 @@ public class SecurityConfig {
                     response.setStatus(401);
                 }))
                 .authorizeHttpRequests(rules -> rules
+                        .requestMatchers(request -> request.getDispatcherType() == DispatcherType.ASYNC
+                                && request.getServletPath().startsWith("/api/v1/ai/messages/")
+                                && request.getServletPath().endsWith("/stream")).permitAll()
+                        .requestMatchers(AI_SUPPORT).access((authentication, request) -> {
+                            var user = authentication.get();
+                            return new AuthorizationDecision(user != null
+                                    && user.getDetails() == BearerSessionFilter.JWT_AUTHENTICATION
+                                    && user.getAuthorities().stream().anyMatch(role -> role.getAuthority().equals("ROLE_DRIVER")));
+                        })
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/verify-email",
                                 "/api/auth/resend-otp", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout",
                                 "/api/auth/forgot-password", "/api/auth/reset-password").permitAll()
@@ -63,7 +75,7 @@ public class SecurityConfig {
                                 .hasAnyRole("ADMIN", "USER", "DRIVER")
                         .requestMatchers(HttpMethod.GET, "/api/stations/*/reviews", "/api/reviews/*")
                                 .hasAnyRole("ADMIN", "USER", "DRIVER")
-                        .requestMatchers("/api/user-vehicles/**", "/api/vehicle-options").hasRole("DRIVER")
+                        .requestMatchers("/api/user-vehicles/**", "/api/vehicle-options", "/api/v1/favorites/**", "/api/v1/saved-trips").hasRole("DRIVER")
                         .requestMatchers(HttpMethod.GET, "/api/stations", "/api/stations/*").hasAnyRole("ADMIN", "USER", "OPERATOR", "DRIVER")
                         .requestMatchers(HttpMethod.GET, "/api/brands", "/api/operators", "/api/connector-types").hasAnyRole("ADMIN", "USER", "OPERATOR")
                         .requestMatchers(HttpMethod.POST, "/api/stations", "/api/stations/*/images", "/api/stations/*/connectors").hasAnyRole("ADMIN", "USER", "OPERATOR")
@@ -101,6 +113,7 @@ public class SecurityConfig {
     @ConditionalOnProperty(name="app.auth.enabled", havingValue="false", matchIfMissing=true)
     SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         return base(http).authorizeHttpRequests(rules -> rules
+                .requestMatchers(AI_SUPPORT, "/api/v1/favorites/**", "/api/v1/saved-trips").denyAll()
                 .requestMatchers(HttpMethod.GET, PUBLIC_BLOG).permitAll()
                 .anyRequest().authenticated()).build();
     }

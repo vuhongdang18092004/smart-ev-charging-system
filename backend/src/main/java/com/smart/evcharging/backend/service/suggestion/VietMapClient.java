@@ -48,6 +48,52 @@ public class VietMapClient {
         this.suggestion = suggestion;
     }
 
+    public record ResolvedPlace(Point point, List<String> options) {}
+
+    public ResolvedPlace resolvePlace(String name, Runnable checkCancellation) {
+        checkCancellation.run();
+        var candidates = placeGet("search/v4", "&text=" + encode(name));
+        if (!candidates.isArray()) throw invalid();
+        var options = candidates.valueStream().filter(node -> node.path("ref_id").isString()
+                && !node.path("ref_id").asText().isBlank()).limit(5).toList();
+        if (options.isEmpty()) return new ResolvedPlace(null, List.of());
+        var exact = options.stream().filter(node -> node.path("name").asText("").strip().equalsIgnoreCase(name.strip())
+                || node.path("display").asText("").strip().equalsIgnoreCase(name.strip())).toList();
+        var choices = exact.isEmpty() ? options : exact;
+        if (choices.size() != 1) return new ResolvedPlace(null, choices.stream()
+                .map(node -> node.path("display").asText("")).map(label -> label.substring(0, Math.min(label.length(), 255))).toList());
+        checkCancellation.run();
+        var place = placeGet("place/v4", "&refid=" + encode(choices.getFirst().path("ref_id").asText()));
+        checkCancellation.run();
+        var point = new Point(number(place.path("lat"), false), number(place.path("lng"), false));
+        if (!point.valid()) throw invalid();
+        return new ResolvedPlace(point, List.of());
+    }
+
+    private JsonNode placeGet(String path, String params) {
+        if (settings.apiKey() == null || settings.apiKey().isBlank()) {
+            throw failure(ErrorCodes.SUGGESTION_MAP_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        try {
+            var response = http.send(HttpRequest.newBuilder(URI.create(BASE + path + "?apikey=" + encode(settings.apiKey()) + params))
+                    .timeout(settings.requestTimeout()).GET().build(), HttpResponse.BodyHandlers.ofString());
+            return switch (response.statusCode()) {
+                case 200 -> json.readTree(response.body());
+                case 401, 403 -> throw failure(ErrorCodes.SUGGESTION_MAP_AUTH, HttpStatus.BAD_GATEWAY);
+                case 423, 429, 503 -> throw failure(ErrorCodes.SUGGESTION_MAP_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE);
+                case 504 -> throw failure(ErrorCodes.SUGGESTION_MAP_TIMEOUT, HttpStatus.GATEWAY_TIMEOUT);
+                default -> throw invalid();
+            };
+        } catch (HttpTimeoutException ex) {
+            throw failure(ErrorCodes.SUGGESTION_MAP_TIMEOUT, HttpStatus.GATEWAY_TIMEOUT);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new java.util.concurrent.CancellationException();
+        } catch (IOException | IllegalArgumentException | tools.jackson.core.JacksonException ex) {
+            throw invalid();
+        }
+    }
+
     public Route route(Point origin, Point destination) {
         JsonNode body = get("route/v4", List.of(origin, destination), "", true);
         JsonNode paths = body.path("paths");

@@ -10,6 +10,7 @@ import { TRIP_COPY as copy } from '../constants/tripCopy';
 import type { TripDraft } from '../schemas/tripDraftSchema';
 import { SuggestionResponseError, tripWorkflowService as service } from '../services/tripWorkflowService';
 import type { SuggestionStation, TripPlanPreview, TripStop, TripSuggestion } from '../types/tripWorkflow';
+import { tripPlanActions } from '../utils/tripPlanActions';
 import { SuggestionInputError, toSuggestionInput } from '../utils/tripSuggestionInput';
 import { TripRouteMap } from './TripRouteMap';
 
@@ -26,20 +27,25 @@ const messages = {
 };
 
 export function TripRecommendations({ draft }: { draft: TripDraft }) {
+  return <TripRecommendationSession key={JSON.stringify(draft)} draft={draft} />;
+}
+
+// A new input starts a new session, even if the driver later returns to the old input.
+function TripRecommendationSession({ draft }: { draft: TripDraft }) {
   const router = useRouter();
   const mutation = useMutation({ mutationFn: service.suggest });
   const previewMutation = useMutation({ mutationFn: service.preview });
   const saving = useMutation({ mutationFn: service.save });
   const active = useRef(false);
-  const snapshot = JSON.stringify(draft);
-  const [computed, setComputed] = useState<{ snapshot: string; suggestion: TripSuggestion }>();
+  const [current, setCurrent] = useState<TripSuggestion>();
   const [preview, setPreview] = useState<TripPlanPreview>();
   const [manual, setManual] = useState<TripStop[]>();
   const [openStation, setOpenStation] = useState<string>();
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const busy = mutation.isPending || previewMutation.isPending || saving.isPending;
-  const current = computed?.snapshot === snapshot ? computed.suggestion : undefined;
+  const result = current?.result;
+  const actions = tripPlanActions(result?.mode, preview?.source);
 
   async function run(operation: 'suggest' | 'preview' | 'save', action: () => Promise<void>, fallback: string) {
     if (active.current) return;
@@ -68,48 +74,64 @@ export function TripRecommendations({ draft }: { draft: TripDraft }) {
       });
       const input = toSuggestionInput(draft);
       log.debug('built validated payload', { body: input });
-      setComputed(undefined);
+      setCurrent(undefined);
       setPreview(undefined);
       setManual(undefined);
       setOpenStation(undefined);
       setSaved(false);
-      setComputed({ snapshot, suggestion: await mutation.mutateAsync(input) });
+      setCurrent(await mutation.mutateAsync(input));
     }, copy.calculationFailed);
   }
 
   function prepare(source: 'suggested' | 'manual', stops: TripStop[]) {
-    if (!current || !draft.destination) return;
+    if (!current || !draft.destination || (source === 'manual' && (!actions.manual || stops.length < 2))) return;
     void run('preview', async () => {
       setPreview(undefined);
       setSaved(false);
-      setPreview(await previewMutation.mutateAsync({ suggestion_id: current.suggestion_id, source, stops }));
+      const verified = await previewMutation.mutateAsync({ suggestion_id: current.suggestion_id, source, stops });
+      if (!verified?.plan_id || verified.source !== source) throw new SuggestionResponseError(copy.calculationFailed);
+      log.debug('plan verified', { mode: current.result.mode, source, stops: verified.stops });
+      setPreview(verified);
     }, copy.calculationFailed);
   }
 
   function save() {
-    if (!current || !preview || saved) return;
+    if (!actions.save || !preview || saved) return;
     void run('save', async () => {
       await saving.mutateAsync(preview.plan_id);
       setSaved(true);
     }, copy.saveTripFailed);
   }
 
-  const result = current?.result;
-  const selectable = result ? [...new Map([...result.stations, ...result.corridor_stations]
-    .map((station) => [station.station_id, station])).values()] : [];
+  function editStops(stops: TripStop[]) {
+    setManual(stops);
+    setPreview(undefined);
+    setSaved(false);
+    setError('');
+  }
+
+  function moveStop(index: number, offset: number) {
+    if (!manual || index + offset < 0 || index + offset >= manual.length) return;
+    const reordered = [...manual];
+    const [stop] = reordered.splice(index, 1);
+    reordered.splice(index + offset, 0, stop);
+    editStops(reordered);
+  }
+
+  const selectable = result?.corridor_stations ?? [];
   const stationName = (id: string) => selectable.find((station) => station.station_id === id)?.station_name ?? id;
 
   return (
     <DriverCard>
       <BaseButton label={mutation.isPending ? copy.calculating : copy.suggest} icon="flash" disabled={busy} onPress={suggest} />
       {!!error && <ThemedText accessibilityRole="alert">{error}</ThemedText>}
-      {computed && !current && <ThemedText>{copy.outdated}</ThemedText>}
       {result && <>
         <ThemedText type="subtitle">{messages[result.mode]}</ThemedText>
         <ThemedText>Tầm chạy ban đầu {distance.format(result.trip_summary.initial_range_km)} km
           {result.trip_summary.direct_distance_km == null ? '' : ` · Tuyến trực tiếp ${distance.format(result.trip_summary.direct_distance_km)} km`}</ThemedText>
         {!preview && result.polyline.length > 1 && <TripRouteMap points={result.polyline} />}
-        {selectable.length === 0 && result.mode !== 'NO_CHARGE_REQUIRED' && <ThemedText>{copy.emptySuggestions}</ThemedText>}
+        {(actions.manual ? selectable.length : result.stations.length) === 0 &&
+          result.mode !== 'NO_CHARGE_REQUIRED' && result.mode !== 'NO_FEASIBLE_SINGLE_STOP' && <ThemedText>{copy.emptySuggestions}</ThemedText>}
         {result.mode === 'NO_CHARGE_REQUIRED' && draft.destination &&
           <BaseButton secondary label={copy.directPreview} disabled={busy} onPress={() => prepare('suggested', [])} />}
         {result.stations.map((station) => <DriverCard key={station.station_id} tone="subtle">
@@ -122,18 +144,21 @@ export function TripRecommendations({ draft }: { draft: TripDraft }) {
               if (connector) prepare('suggested', [{ station_id: station.station_id, connector_id: connector.id }]);
             }} />}
         </DriverCard>)}
-        {draft.destination && selectable.length > 0 && manual === undefined &&
-          <BaseButton secondary label={copy.manualStops} disabled={busy} onPress={() => setManual([])} />}
-        {manual && <>
+        {actions.manual && selectable.length > 0 && manual === undefined && <>
+          <BaseButton secondary label={copy.manualStops} disabled={busy} onPress={() => editStops([])} />
+          {selectable.map((station) => <DriverCard key={station.station_id} tone="subtle">
+            <StationSummary station={station} />
+          </DriverCard>)}
+        </>}
+        {actions.manual && manual && <>
           <ThemedText type="subtitle">{copy.manualStops}</ThemedText>
           <ThemedText>{copy.manualLimit}</ThemedText>
           {manual.map((stop, index) => <DriverCard key={stop.station_id}>
             <ThemedText>{index + 1}. {stationName(stop.station_id)}</ThemedText>
-            <BaseButton secondary label={copy.removeStop} disabled={busy} onPress={() => {
-              setManual(manual.filter((item) => item.station_id !== stop.station_id));
-              setPreview(undefined);
-              setSaved(false);
-            }} />
+            <BaseButton secondary label={copy.moveStopUp} disabled={busy || index === 0} onPress={() => moveStop(index, -1)} />
+            <BaseButton secondary label={copy.moveStopDown} disabled={busy || index === manual.length - 1} onPress={() => moveStop(index, 1)} />
+            <BaseButton secondary label={copy.removeStop} disabled={busy}
+              onPress={() => editStops(manual.filter((item) => item.station_id !== stop.station_id))} />
           </DriverCard>)}
           {selectable.filter((station) => !manual.some((stop) => stop.station_id === station.station_id)).map((station) => (
             <DriverCard key={station.station_id}>
@@ -142,15 +167,13 @@ export function TripRecommendations({ draft }: { draft: TripDraft }) {
               {openStation === station.station_id && station.compatible_connectors.map((connector) => (
                 <BaseButton key={connector.id} secondary label={connector.code ? `${connector.name} · ${connector.code}` : connector.name}
                   disabled={busy || manual.length >= 5} onPress={() => {
-                    setManual([...manual, { station_id: station.station_id, connector_id: connector.id }]);
+                    editStops([...manual, { station_id: station.station_id, connector_id: connector.id }]);
                     setOpenStation(undefined);
-                    setPreview(undefined);
-                    setSaved(false);
                   }} />
               ))}
             </DriverCard>
           ))}
-          <BaseButton secondary label={copy.preview} disabled={busy || manual.length === 0} onPress={() => prepare('manual', manual)} />
+          <BaseButton secondary label={copy.preview} disabled={busy || manual.length < 2} onPress={() => prepare('manual', manual)} />
         </>}
         {previewMutation.isPending && <ThemedText>{copy.calculating}</ThemedText>}
         {preview && <DriverCard tone="subtle">
@@ -161,8 +184,8 @@ export function TripRecommendations({ draft }: { draft: TripDraft }) {
             {index + 1}. {stop.station_name} · Pin {distance.format(stop.arrival_soc * 100)}% → {distance.format(stop.departure_soc * 100)}%
           </ThemedText>)}
           <ThemedText>Pin khi đến đích {distance.format(preview.destination_soc * 100)}%</ThemedText>
-          {saved ? <ThemedText accessibilityLiveRegion="polite">{copy.saved}</ThemedText>
-            : <BaseButton label={saving.isPending ? copy.savingTrip : copy.saveTrip} disabled={busy} onPress={save} />}
+          {actions.save && (saved ? <ThemedText accessibilityLiveRegion="polite">{copy.saved}</ThemedText>
+            : <BaseButton label={saving.isPending ? copy.savingTrip : copy.saveTrip} disabled={busy} onPress={save} />)}
         </DriverCard>}
       </>}
     </DriverCard>
@@ -175,6 +198,11 @@ function StationSummary({ station }: { station: SuggestionStation }) {
     <ThemedText type="defaultSemiBold">{station.rank ? `${station.rank}. ` : ''}{station.station_name}</ThemedText>
     {!!station.address && <ThemedText>{station.address}</ThemedText>}
     {kilometers != null && <ThemedText>{distance.format(kilometers)} km</ThemedText>}
+    {station.drive_time_min != null && <ThemedText>{copy.driveTime(distance.format(station.drive_time_min))}</ThemedText>}
+    {station.energy_needed_kwh != null && <ThemedText>{copy.energyToCharge(distance.format(station.energy_needed_kwh))}</ThemedText>}
+    {station.soc_on_arrival != null && station.soc_on_departure != null &&
+      <ThemedText>{copy.stationSoc(distance.format(station.soc_on_arrival * 100), distance.format(station.soc_on_departure * 100))}</ThemedText>}
+    {station.soc_at_destination != null && <ThemedText>{copy.destinationSoc(distance.format(station.soc_at_destination * 100))}</ThemedText>}
     {station.charge_time_min != null && <ThemedText>Sạc khoảng {distance.format(station.charge_time_min)} phút</ThemedText>}
     {station.estimated_cost_vnd != null && <ThemedText>{money.format(station.estimated_cost_vnd)}</ThemedText>}
   </>;

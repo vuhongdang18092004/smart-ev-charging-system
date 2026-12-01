@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import type { TableColumn } from "./base-components";
 import type {
-  Brand,
   Connector,
   ConnectorType,
   Operator,
@@ -10,6 +9,7 @@ import type {
   StationImage,
 } from "./management";
 import type { MediaAttachment } from "./station-feedback";
+import type { WebUser } from "./web-auth";
 
 export interface ResourceState<T> {
   load: (signal: AbortSignal) => Promise<T>;
@@ -69,7 +69,6 @@ export interface AllowedBrandsFormProps {
 }
 
 interface StationReferences {
-  brands: Brand[];
   operators: Operator[];
   types: ConnectorType[];
 }
@@ -79,20 +78,33 @@ export interface StationFormProps extends StationReferences {
   onSuccess: () => void;
 }
 export interface StationDetailsProps extends StationReferences {
+  user: WebUser;
+  initialAction?: StationManagementAction;
   canManageFeedback: boolean;
   id: string;
   onClose: () => void;
   onChange: () => void;
   onDelete: () => void;
 }
+export interface StationMapProps {
+  stations: Station[];
+  selectedId?: string;
+  onSelect: (id: string) => void;
+}
+export interface StationMapResultsProps extends StationMapProps {
+  user: WebUser;
+  operators: Operator[];
+  onOpen: (id: string, action?: StationManagementAction) => void;
+}
 export interface ConnectorFieldsProps {
   types: ConnectorType[];
   connector?: Connector;
   prefix?: string;
 }
+export type StationManagementAction =
+  { kind: "edit-station" } | { kind: "delete-station" };
 export type StationDetailAction =
-  | { kind: "edit-station" }
-  | { kind: "delete-station" }
+  | StationManagementAction
   | { kind: "edit-connector"; connector?: Connector }
   | { kind: "delete-connector"; id: string };
 

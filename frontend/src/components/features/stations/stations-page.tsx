@@ -19,23 +19,24 @@ import {
   STATION_MEDIA_COPY,
 } from "@/constants/station-media";
 import { useResource } from "@/hooks/use-resource";
+import { STATION_MAP_COPY } from "@/constants/station-map";
 import { WEB_ROLE } from "@/constants/web-auth";
 import type { WebUser } from "@/types/web-auth";
-import { getBrands } from "@/services/brand-service";
 import { getConnectorTypes } from "@/services/connector-type-service";
 import { getOperators } from "@/services/operator-service";
-import { getStations } from "@/services/station-service";
+import { getStations, getStationsForMap } from "@/services/station-service";
 import type { Station, StationFilters } from "@/types/management";
+import type { StationManagementAction } from "@/types/management-ui";
 import { namedOptions, valueOptions } from "@/utils/management-options";
 import { formatStationRating } from "@/utils/station-media";
 import { ResourceFeedback } from "../management/resource-feedback";
 import { SectionHeading } from "../management/section-heading";
 import { StationDetails } from "./station-details";
 import { StationForm } from "./station-form";
+import { StationMapResults } from "./station-map-results";
 
 const initialFilters: StationFilters = {
   keyword: "",
-  brandId: "",
   operatorId: "",
   status: "",
   locationType: "",
@@ -47,24 +48,31 @@ const allOption = { value: "", label: COPY.all };
 
 export function StationsPage({ user }: { user: WebUser }) {
   const [filters, setFilters] = useState(initialFilters);
-  const [selected, setSelected] = useState<string>();
+  const [selected, setSelected] = useState<{
+    id: string;
+    action?: StationManagementAction;
+  }>();
+  const [mapSelectedId, setMapSelectedId] = useState<string>();
+  const [mapMode, setMapMode] = useState(false);
   const [creating, setCreating] = useState(false);
-  const brands = useResource(getBrands);
   const operators = useResource(getOperators);
   const types = useResource(getConnectorTypes);
   const loadStations = useCallback(
-    (signal: AbortSignal) => getStations(filters, signal),
-    [filters],
+    (signal: AbortSignal) =>
+      mapMode
+        ? getStationsForMap(filters, signal)
+        : getStations(filters, signal),
+    [filters, mapMode],
   );
-  const stations = useResource(loadStations);
+  const stations = useResource(loadStations, mapMode);
 
   function applyFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setMapSelectedId(undefined);
     const form = new FormData(event.currentTarget);
     setFilters({
       ...initialFilters,
       keyword: String(form.get("keyword") ?? ""),
-      brandId: String(form.get("brandId") ?? ""),
       operatorId: String(form.get("operatorId") ?? ""),
       status: String(form.get("status") ?? ""),
       locationType: String(form.get("locationType") ?? ""),
@@ -72,14 +80,12 @@ export function StationsPage({ user }: { user: WebUser }) {
     });
   }
 
-  const brandItems = brands.data ?? [];
   const admin = user.role === WEB_ROLE.admin;
   const operatorItems = admin
     ? (operators.data ?? [])
     : (operators.data ?? []).filter((operator) => operator.id === user.id);
   const connectorTypes = types.data ?? [];
-  const ready =
-    Boolean(brandItems.length && operatorItems.length) && Boolean(types.data);
+  const ready = (!admin || operatorItems.length > 0) && Boolean(types.data);
 
   return (
     <div className="grid gap-6">
@@ -91,21 +97,41 @@ export function StationsPage({ user }: { user: WebUser }) {
         onAction={() => setCreating(true)}
       />
       <div className="grid gap-2">
-        {brands.error !== undefined && <ResourceFeedback {...brands} />}
         {operators.error !== undefined && <ResourceFeedback {...operators} />}
         {types.error !== undefined && <ResourceFeedback {...types} />}
-        {brands.data &&
-          operators.data &&
-          (!brandItems.length || !operatorItems.length) && (
+        {admin && operators.data && !operatorItems.length && (
             <p className="rounded-xl border border-line bg-white p-3 text-sm text-slate-600">
               {COPY.noReference}
             </p>
           )}
       </div>
       <section className="grid gap-5 rounded-2xl border border-line bg-white p-5 shadow-sm">
+        <div
+          role="group"
+          aria-label={STATION_MAP_COPY.view}
+          className="flex flex-wrap gap-2"
+        >
+          <BaseButton
+            aria-pressed={!mapMode}
+            className={!mapMode ? "bg-brand! text-white!" : ""}
+            onClick={() => setMapMode(false)}
+          >
+            {STATION_MAP_COPY.list}
+          </BaseButton>
+          <BaseButton
+            aria-pressed={mapMode}
+            className={mapMode ? "bg-brand! text-white!" : ""}
+            onClick={() => setMapMode(true)}
+          >
+            {STATION_MAP_COPY.map}
+          </BaseButton>
+        </div>
         <form
           onSubmit={applyFilters}
-          onReset={() => setFilters(initialFilters)}
+          onReset={() => {
+            setMapSelectedId(undefined);
+            setFilters(initialFilters);
+          }}
           className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
         >
           <BaseInput
@@ -113,11 +139,6 @@ export function StationsPage({ user }: { user: WebUser }) {
             name="keyword"
             type="search"
             maxLength={200}
-          />
-          <BaseSelect
-            label={COPY.brand}
-            name="brandId"
-            options={[allOption, ...namedOptions(brandItems)]}
           />
           <BaseSelect
             label={COPY.operator}
@@ -159,7 +180,17 @@ export function StationsPage({ user }: { user: WebUser }) {
           </div>
         </form>
         <ResourceFeedback {...stations} />
-        {stations.data && (
+        {mapMode && stations.data && (
+          <StationMapResults
+            stations={stations.data.content}
+            selectedId={mapSelectedId}
+            onSelect={setMapSelectedId}
+            user={user}
+            operators={operatorItems}
+            onOpen={(id, action) => setSelected({ id, action })}
+          />
+        )}
+        {!mapMode && stations.data && (
           <div className="grid gap-4">
             <p className="text-sm text-slate-600">
               {COPY.total(stations.data.total_elements)}
@@ -180,11 +211,9 @@ export function StationsPage({ user }: { user: WebUser }) {
                   ),
                 },
                 {
-                  id: "brand",
-                  header: COPY.brand,
-                  render: (row) =>
-                    brandItems.find((brand) => brand.id === row.brand_id)
-                      ?.name ?? COPY.empty,
+                  id: "price",
+                  header: COPY.price,
+                  render: (row) => row.price_per_kwh ?? COPY.empty,
                 },
                 {
                   id: "operator",
@@ -230,7 +259,7 @@ export function StationsPage({ user }: { user: WebUser }) {
                   id: "actions",
                   header: COPY.actions,
                   render: (row) => (
-                    <BaseButton onClick={() => setSelected(row.id)}>
+                    <BaseButton onClick={() => setSelected({ id: row.id })}>
                       {COPY.view}
                     </BaseButton>
                   ),
@@ -256,7 +285,6 @@ export function StationsPage({ user }: { user: WebUser }) {
         >
           <StationForm
             operatorLocked={!admin}
-            brands={brandItems}
             operators={operatorItems}
             types={connectorTypes}
             onSuccess={() => {
@@ -268,16 +296,23 @@ export function StationsPage({ user }: { user: WebUser }) {
       )}
       {selected && (
         <StationDetails
+          key={selected.id}
+          user={user}
+          initialAction={selected.action}
           canManageFeedback={admin}
-          id={selected}
-          brands={brandItems}
+          id={selected.id}
           operators={operatorItems}
           types={connectorTypes}
           onClose={() => setSelected(undefined)}
           onChange={stations.refresh}
           onDelete={() => {
             setSelected(undefined);
-            if (filters.page > 0 && (stations.data?.content.length ?? 0) <= 1) {
+            setMapSelectedId((id) => (id === selected.id ? undefined : id));
+            if (
+              !mapMode &&
+              filters.page > 0 &&
+              (stations.data?.content.length ?? 0) <= 1
+            ) {
               setFilters((current) => ({ ...current, page: current.page - 1 }));
             } else stations.refresh();
           }}

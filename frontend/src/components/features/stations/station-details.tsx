@@ -25,6 +25,7 @@ import type {
   StationDetailsProps,
 } from "@/types/management-ui";
 import { formatStationRating } from "@/utils/station-media";
+import { canManageStation } from "@/utils/station-management";
 import { ConnectorFields } from "../connectors/connector-fields";
 import { ManagedForm } from "../management/managed-form";
 import { ResourceFeedback } from "../management/resource-feedback";
@@ -35,9 +36,10 @@ import { StationImageGallery } from "./station-image-gallery";
 const connectorOrder = new Intl.Collator("vi-VN", { numeric: true });
 
 export function StationDetails({
+  user,
+  initialAction,
   canManageFeedback,
   id,
-  brands,
   operators,
   types,
   onClose,
@@ -49,8 +51,11 @@ export function StationDetails({
     [id],
   );
   const detail = useResource(load, true);
-  const [action, setAction] = useState<StationDetailAction>();
+  const [action, setAction] = useState<StationDetailAction | undefined>(
+    initialAction,
+  );
   const station = detail.data?.station;
+  const canManage = station !== undefined && canManageStation(user, station);
 
   function refresh() {
     setAction(undefined);
@@ -88,9 +93,10 @@ export function StationDetails({
               {station.status ? VALUE_LABELS[station.status] : COPY.empty}
             </span>
             <span>
-              <strong>{COPY.brand}</strong> ·{" "}
-              {brands.find((brand) => brand.id === station.brand_id)?.name ??
-                COPY.empty}
+              <strong>{COPY.price}</strong> · {station.price_per_kwh ?? COPY.empty}
+            </span>
+            <span>
+              <strong>{COPY.phone}</strong> · {station.phone ?? COPY.empty}
             </span>
             <span>
               <strong>{COPY.operator}</strong> ·{" "}
@@ -128,26 +134,30 @@ export function StationDetails({
             </span>
           </div>
           <StationImageGallery images={station.images ?? []} />
-          <div className="flex flex-wrap gap-2">
-            <BaseButton onClick={() => setAction({ kind: "edit-station" })}>
-              {COPY.editStation}
-            </BaseButton>
-            <BaseButton
-              className="bg-red-700! text-white!"
-              onClick={() => setAction({ kind: "delete-station" })}
-            >
-              {COPY.delete}
-            </BaseButton>
-          </div>
+          {canManage && (
+            <div className="flex flex-wrap gap-2">
+              <BaseButton onClick={() => setAction({ kind: "edit-station" })}>
+                {COPY.editStation}
+              </BaseButton>
+              <BaseButton
+                className="bg-red-700! text-white!"
+                onClick={() => setAction({ kind: "delete-station" })}
+              >
+                {COPY.delete}
+              </BaseButton>
+            </div>
+          )}
           <section className="grid gap-3 border-t border-line pt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-semibold">{COPY.connectors}</h3>
-              <BaseButton
-                disabled={!types.length}
-                onClick={() => setAction({ kind: "edit-connector" })}
-              >
-                {COPY.addConnector}
-              </BaseButton>
+              {canManage && (
+                <BaseButton
+                  disabled={!types.length}
+                  onClick={() => setAction({ kind: "edit-connector" })}
+                >
+                  {COPY.addConnector}
+                </BaseButton>
+              )}
             </div>
             <BaseTable<Connector>
               caption={COPY.connectors}
@@ -182,34 +192,39 @@ export function StationDetails({
                     </span>
                   ),
                 },
-                {
-                  id: "price",
-                  header: COPY.price,
-                  render: (row) => row.price_per_kwh ?? COPY.empty,
-                },
-                {
-                  id: "actions",
-                  header: COPY.actions,
-                  render: (row) => (
-                    <div className="flex flex-wrap gap-2">
-                      <BaseButton
-                        onClick={() =>
-                          setAction({ kind: "edit-connector", connector: row })
-                        }
-                      >
-                        {COPY.edit}
-                      </BaseButton>
-                      <BaseButton
-                        className="bg-red-700! text-white!"
-                        onClick={() =>
-                          setAction({ kind: "delete-connector", id: row.id })
-                        }
-                      >
-                        {COPY.delete}
-                      </BaseButton>
-                    </div>
-                  ),
-                },
+                ...(canManage
+                  ? [
+                      {
+                        id: "actions",
+                        header: COPY.actions,
+                        render: (row: Connector) => (
+                          <div className="flex flex-wrap gap-2">
+                            <BaseButton
+                              onClick={() =>
+                                setAction({
+                                  kind: "edit-connector",
+                                  connector: row,
+                                })
+                              }
+                            >
+                              {COPY.edit}
+                            </BaseButton>
+                            <BaseButton
+                              className="bg-red-700! text-white!"
+                              onClick={() =>
+                                setAction({
+                                  kind: "delete-connector",
+                                  id: row.id,
+                                })
+                              }
+                            >
+                              {COPY.delete}
+                            </BaseButton>
+                          </div>
+                        ),
+                      },
+                    ]
+                  : []),
               ]}
             />
           </section>
@@ -225,7 +240,7 @@ export function StationDetails({
           )}
         </div>
       )}
-      {station && action?.kind === "edit-station" && (
+      {station && canManage && action?.kind === "edit-station" && (
         <BaseModal
           open
           title={COPY.editStation}
@@ -235,7 +250,6 @@ export function StationDetails({
           <StationForm
             operatorLocked={!canManageFeedback}
             station={station}
-            brands={brands}
             operators={operators}
             types={types}
             onSuccess={() => {
@@ -245,7 +259,7 @@ export function StationDetails({
           />
         </BaseModal>
       )}
-      {action?.kind === "edit-connector" && (
+      {canManage && action?.kind === "edit-connector" && (
         <BaseModal
           open
           title={action.connector ? COPY.editConnector : COPY.addConnector}
@@ -270,30 +284,31 @@ export function StationDetails({
           </ManagedForm>
         </BaseModal>
       )}
-      {(action?.kind === "delete-station" ||
-        action?.kind === "delete-connector") && (
-        <BaseModal
-          open
-          title={COPY.confirmDelete}
-          onClose={() => setAction(undefined)}
-        >
-          <ManagedForm
-            submitLabel={COPY.delete}
-            onSuccess={action.kind === "delete-station" ? onDelete : refresh}
-            submit={() =>
-              action.kind === "delete-station"
-                ? deleteStation(id)
-                : deleteConnector(action.id)
-            }
+      {canManage &&
+        (action?.kind === "delete-station" ||
+          action?.kind === "delete-connector") && (
+          <BaseModal
+            open
+            title={COPY.confirmDelete}
+            onClose={() => setAction(undefined)}
           >
-            <p className="text-sm">
-              {action.kind === "delete-station"
-                ? COPY.confirmStation
-                : COPY.confirmConnector}
-            </p>
-          </ManagedForm>
-        </BaseModal>
-      )}
+            <ManagedForm
+              submitLabel={COPY.delete}
+              onSuccess={action.kind === "delete-station" ? onDelete : refresh}
+              submit={() =>
+                action.kind === "delete-station"
+                  ? deleteStation(id)
+                  : deleteConnector(action.id)
+              }
+            >
+              <p className="text-sm">
+                {action.kind === "delete-station"
+                  ? COPY.confirmStation
+                  : COPY.confirmConnector}
+              </p>
+            </ManagedForm>
+          </BaseModal>
+        )}
     </BaseModal>
   );
 }

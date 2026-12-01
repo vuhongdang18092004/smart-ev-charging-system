@@ -8,6 +8,7 @@ import org.springframework.data.domain.Pageable;
 
 public interface StationService {
     PaginatedResponse<StationResponse> search(StationFilter filter, Pageable pageable);
+    PaginatedResponse<StationResponse> search(StationFilter filter, Pageable pageable, boolean activeOperatorsOnly);
     StationDetailResponse detail(UUID id);
     StationDetailResponse create(CreateStationRequest request);
     StationResponse update(UUID id, StationRequest request);

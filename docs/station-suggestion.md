@@ -18,17 +18,17 @@
 }
 ```
 
-Mức pin dự phòng tùy chỉnh từ 0 đến 0,50. Pin mục tiêu phải lớn hơn mức dự phòng. Nếu thiếu tham số tùy chọn, backend dùng mặc định cho pin mục tiêu, pin dự phòng, trọng số, phạm vi và Top-K. Chỉ chấp nhận `search_radius_km` bằng 5, 10, 15 hoặc 20. Mặc định là 10 km. Khi `destination` là null hoặc được bỏ qua, bán kính tính từ điểm bắt đầu. Khi đủ pin đi thẳng, bán kính tính từ điểm đến. Các nhánh cần tìm trạm dọc tuyến dùng bán kính làm khoảng cách tối đa từ trạm đến đường tuyến. Nhánh `NEARBY` dùng Matrix chiều điểm bắt đầu → trạm để kiểm tra pin và xếp hạng. Nếu pin bằng hoặc dưới mức dự phòng, kết quả là `INSUFFICIENT_INITIAL_RANGE`. Nhánh này không gọi Route và không tạo tuyến giả.
+Mức pin dự phòng tùy chỉnh từ 0 đến 0,50. Pin mục tiêu phải lớn hơn mức dự phòng. Nếu thiếu tham số tùy chọn, backend dùng mặc định cho pin mục tiêu, pin dự phòng, trọng số, phạm vi và Top-K. Chỉ chấp nhận `search_radius_km` bằng 5, 10, 15 hoặc 20. Mặc định là 10 km. Khi `destination` là null hoặc được bỏ qua, bán kính tính từ điểm bắt đầu. Khi đủ pin đi thẳng, bán kính tính từ điểm đến. Nhánh một trạm lọc bounding box và Haversine quanh điểm bắt đầu với bán kính `min(searchRadiusKm, R0)`, rồi kiểm tra hai chặng đường bộ bằng Matrix. Nhánh nhiều trạm dùng bán kính làm khoảng cách tối đa từ trạm đến đường tuyến. Nếu nhánh một trạm không có kết quả khả thi, API trả `NO_FEASIBLE_SINGLE_STOP`. Nhánh `NEARBY` dùng Matrix chiều điểm bắt đầu → trạm để kiểm tra pin và xếp hạng. Nếu pin bằng hoặc dưới mức dự phòng, kết quả là `INSUFFICIENT_INITIAL_RANGE`. Nhánh này không gọi Route và không tạo tuyến giả.
 
 Phản hồi `data` gồm `suggestion_id` tạm và `result` theo định dạng của thuật toán, gồm tóm tắt, kết quả xếp hạng và hình học tuyến nếu có đích. Luồng tính toán không ghi bảng hành trình.
 
 ## Xem trước và lưu hành trình
 
-1. Gọi `POST /api/v1/trips/preview` với `suggestion_id`, `source` và `stops`. Phương án `suggested` chấp nhận cổng được đề xuất hoặc danh sách rỗng cho phương án đi thẳng. Phương án `manual` nhận tối đa 5 cặp `station_id`, `connector_id` theo thứ tự muốn ghé. Các phương án lưu cần có điểm đến.
+1. Gọi `POST /api/v1/trips/preview` với `suggestion_id`, `source` và `stops`. Phương án `suggested` chấp nhận cổng được đề xuất hoặc danh sách rỗng cho phương án đi thẳng. Phương án `manual` chỉ nhận với kết quả `MULTI_STOP_REQUIRED` do Backend tính và có từ 2 đến 5 cặp `station_id`, `connector_id` theo thứ tự muốn ghé. Các phương án lưu cần có điểm đến.
 2. Backend tính Route cho từng chặng, kiểm tra quyền dùng trạm và chuẩn cổng, rồi tính pin, thời gian và chi phí. Backend trả `plan_id`, hình học và chỉ số đã tính để tài xế xác nhận. Xem trước dùng Route thực tế theo từng chặng nên các chỉ số có thể khác ước tính Matrix ban đầu.
-3. Gọi `POST /api/v1/trips` với `{"plan_id":"..."}` sau khi người dùng xác nhận. Backend dùng bản xem trước đã xác thực của tài xế để ghi một `trips`, một `route_plans` và các `route_stops` trong cùng transaction. API trả HTTP 201 với `trip_id` và `route_plan_id`.
+3. Gọi `POST /api/v1/trips` với `{"plan_id":"..."}` sau khi người dùng xác nhận. Chỉ bản xem trước thủ công có mode `MULTI_STOP_REQUIRED` được lưu. Backend dùng bản xem trước đã xác thực của tài xế để ghi một `trips`, một `route_plans` và các `route_stops` trong cùng transaction. API trả HTTP 201 với `trip_id` và `route_plan_id`.
 
-Mã gợi ý và xem trước dùng bộ nhớ tiến trình backend, tồn tại tối đa 10 phút và có thể hết sớm khi cache đầy hoặc backend khởi động lại. Thiếu công suất hoặc giá sạc làm phương án có điểm dừng không đủ dữ liệu để lưu. Thời gian chờ chưa có nguồn dữ liệu và được lưu null cho hành trình có điểm sạc. Với phương án được gợi ý, hạng và điểm WSM lưu theo lần xếp hạng ban đầu, còn các chỉ số hành trình dùng số liệu xem trước đã xác nhận.
+Mã gợi ý và xem trước dùng bộ nhớ tiến trình backend, tồn tại tối đa 10 phút và có thể hết sớm khi cache đầy hoặc backend khởi động lại. Thiếu công suất hoặc giá sạc làm phương án có điểm dừng không đủ dữ liệu để lưu. Thời gian chờ chưa có nguồn dữ liệu và được lưu null cho hành trình có điểm sạc. Hành trình lưu dùng chỉ số từ bản xem trước đã xác nhận. Hạng và điểm WSM để trống với phương án thủ công.
 
 Migration V14 bổ sung mức pin dự phòng, liên kết tùy chọn tới xe cá nhân và hình học phương án. Bản ghi trước V14 giữ mẫu xe cũ và nhận mặc định pin dự phòng 0,10. V15 đổi tên `trips.corridor_width_km` thành `search_radius_km` và giữ các giá trị lịch sử, kể cả giá trị ngoài bốn lựa chọn mới. Chỉ khi xác nhận lưu, backend mới ghi bán kính đã dùng của kết quả.
 
@@ -52,7 +52,7 @@ Migration V14 bổ sung mức pin dự phòng, liên kết tùy chọn tới xe 
 | app.station-suggestion.distance-tolerance-km | 0.001 |
 | vietmap.connect-timeout / request-timeout | 2s / 5s |
 
-Đối chiếu giới hạn tài khoản và số điểm tối đa trước khi đổi kích thước batch. Giới hạn trên không phải hạn mức VietMap. Mỗi phép tính dùng một Route. Chỉ nhánh một điểm sạc gọi Matrix; mỗi batch dùng hai hướng và bổ sung tối đa một yêu cầu thời gian cho mỗi hướng nếu phản hồi khoảng cách không có thời gian.
+Đối chiếu giới hạn tài khoản và số điểm tối đa trước khi đổi kích thước batch. Giới hạn trên không phải hạn mức VietMap. Mỗi phép tính dùng một Route. Nhánh một điểm sạc gọi Matrix khi còn ứng viên, mỗi batch dùng hai hướng và bổ sung tối đa một yêu cầu thời gian cho mỗi hướng nếu phản hồi khoảng cách không có thời gian.
 
 - [Route v4](https://maps.vietmap.vn/docs/map-api/route-version/route-v4/) gửi các `point=lat,lng`, `vehicle=car`, `points_encoded=false`. Đổi mét sang km và mili giây sang phút. Đọc cả GeoJSON `points.coordinates` theo thứ tự kinh độ, vĩ độ và mảng trực tiếp theo thứ tự vĩ độ, kinh độ được mô tả trong tài liệu.
 - [Matrix v4](https://maps.vietmap.vn/docs/map-api/matrix-version/matrix-v4/) dùng các chỉ số `sources` và `destinations` bắt đầu từ 0, phân cách bằng dấu chấm phẩy. Đổi mét sang km, giây sang phút. Ô null thể hiện hướng không đến được. `matrix_elements_requested` tính cả yêu cầu bổ sung nếu có.
@@ -64,7 +64,7 @@ Migration V14 bổ sung mức pin dự phòng, liên kết tùy chọn tới xe 
 
 Tiêu thụ cơ sở lấy từ thông số xe, hoặc pin chia quãng đường NEDC nếu thiếu. Mức tiêu thụ điều chỉnh bằng giá trị cơ sở nhân `(1 + safety factor)`. Quãng đường ban đầu tính từ SOC khởi hành đến SOC dự trữ, còn quãng đường sau sạc tính từ SOC mục tiêu đến SOC dự trữ. SOC là tỷ lệ 0–1.
 
-Vùng truy vấn lấy bounding box từ tuyến hoặc điểm đến, sau đó lọc chính xác bằng Haversine và phép chiếu cục bộ lên các đoạn tuyến. Tọa độ chiếu dọc tuyến được tỷ lệ hóa theo chiều dài Route. Một điểm chiếu không thể thay thế quãng đường lái xe đến trạm. Khi giới hạn ứng viên Matrix, giữ đại diện theo vùng dọc tuyến rồi bổ sung theo tổng khoảng cách địa lý, khả năng tính giá và công suất.
+Tìm kiếm quanh một điểm lấy bounding box rồi lọc chính xác bằng Haversine. Nhánh một trạm giữ đại diện theo các khoảng bán kính quanh điểm xuất phát khi cần giới hạn ứng viên Matrix, rồi bổ sung theo tổng khoảng cách địa lý, khả năng tính giá và công suất. Tìm kiếm hành lang dùng phép chiếu cục bộ và tỷ lệ hóa theo chiều dài Route để sắp xếp các ứng viên dọc tuyến.
 
 Công suất hiệu dụng là min(công suất cổng, giới hạn AC/DC của xe). Sạc đến SOC mục tiêu nếu SOC đến trạm thấp hơn mục tiêu. Thời gian sạc là năng lượng nạp chia công suất rồi nhân 60. Giá ước tính bằng năng lượng nạp nhân `stations.price_per_kwh`, không gồm phí cầu đường hoặc phụ phí. Công suất chưa rõ, giá chưa rõ và thời gian chờ chưa rõ trả về null. Tổng thời gian đi qua trạm không tính thời gian chờ chưa rõ và mô hình chưa xét đường cong sạc hoặc công suất chia sẻ.
 
@@ -78,7 +78,7 @@ WSM yêu cầu `trips.weights` có đủ `d/t/c` hữu hạn, không âm, tổng
 | MULTI_STOP_REQUIRED | Cần nhiều lần sạc theo mô hình. Trả các trạm trong hành lang, số điểm dừng tối thiểu lý thuyết và điểm chạm SOC dự trữ. |
 | INSUFFICIENT_INITIAL_RANGE | SOC bằng hoặc thấp hơn SOC dự trữ. Trả thông tin hỗ trợ đánh giá tiếp, không coi chuyến đi đã khả thi. |
 
-Các chế độ hỗ trợ lập kế hoạch trả `corridor_stations` theo thứ tự dọc tuyến. Danh sách này không đánh giá khả thi của một chuỗi sạc. Tất cả chế độ chỉ đọc dữ liệu và không ghi `route_plans` hoặc `route_stops`.
+Nhánh nhiều trạm và nhánh pin ban đầu không đủ có thể trả `corridor_stations` theo thứ tự dọc tuyến. Danh sách này không đánh giá khả thi của một chuỗi sạc. Tất cả chế độ chỉ đọc dữ liệu và không ghi `route_plans` hoặc `route_stops`.
 
 ## Ví dụ gọi API
 

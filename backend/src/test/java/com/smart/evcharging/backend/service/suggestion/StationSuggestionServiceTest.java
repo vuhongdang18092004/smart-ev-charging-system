@@ -63,8 +63,8 @@ class StationSuggestionServiceTest {
 
     @Test
     void singleStopUsesDirectionalDistancesAndSkipsUnreachablePorts() {
-        var reachable = port(UUID.randomUUID(),new Point(10,106.5),"DC",80.0,BigDecimal.valueOf(5000));
-        var unreachable = port(UUID.randomUUID(),new Point(10,106.7),"DC",90.0,BigDecimal.valueOf(5000));
+        var reachable = port(UUID.randomUUID(),new Point(10,106.04),"DC",80.0,BigDecimal.valueOf(5000));
+        var unreachable = port(UUID.randomUUID(),new Point(10,106.06),"DC",90.0,BigDecimal.valueOf(5000));
         prepare(.4,260,List.of(reachable,unreachable));
         when(map.matrix(eq(A),eq(B),anyList())).thenReturn(new Matrix(List.of(
                 new DirectionalLegs(new Leg(75,60),new Leg(195,140)),
@@ -74,6 +74,7 @@ class StationSuggestionServiceTest {
         var best = result.stations().getFirst();
         assertEquals(reachable.stationId(),best.stationId());
         assertEquals(270,best.totalDistanceKm());
+        assertEquals(10,best.detourKm());
         assertEquals(200,best.driveTimeMin());
         assertNull(best.estimatedWaitTimeMin());
         assertEquals(4,result.metadata().matrixElementsRequested());
@@ -81,9 +82,9 @@ class StationSuggestionServiceTest {
     }
 
     @Test
-    void noSingleStopAfterTruncationReturnsCorridor() {
-        var first = port(UUID.randomUUID(),new Point(10,106.5),"DC",60.0,BigDecimal.ONE);
-        var second = port(UUID.randomUUID(),new Point(10,106.6),"DC",60.0,BigDecimal.ONE);
+    void noSingleStopAfterTruncationDoesNotExposeUnverifiedStations() {
+        var first = port(UUID.randomUUID(),new Point(10,106.04),"DC",60.0,BigDecimal.ONE);
+        var second = port(UUID.randomUUID(),new Point(10,106.06),"DC",60.0,BigDecimal.ONE);
         prepare(.4,260,List.of(first,second));
         when(map.matrix(eq(A),eq(B),anyList())).thenReturn(new Matrix(List.of(
                 new DirectionalLegs(new Leg(120,80),new Leg(160,120))),2));
@@ -92,13 +93,14 @@ class StationSuggestionServiceTest {
         assertEquals(NO_FEASIBLE_SINGLE_STOP,result.mode());
         assertTrue(result.metadata().candidateSearchTruncated());
         assertTrue(result.stations().isEmpty());
-        assertEquals(2,result.corridorStations().size());
+        assertTrue(result.corridorStations().isEmpty());
+        assertFalse(result.manualPlanningRequired());
         verify(map).matrix(eq(A),eq(B),argThat(points -> points.size() == 1));
     }
 
     @Test
     void unknownMetricsAreExcludedWhenWeightedAndRemainNullOtherwise() {
-        var candidate = port(UUID.randomUUID(),new Point(10,106.5),"DC",null,null);
+        var candidate = port(UUID.randomUUID(),new Point(10,106.04),"DC",null,null);
         prepare(.4,260,List.of(candidate));
         when(map.matrix(eq(A),eq(B),anyList())).thenReturn(new Matrix(List.of(
                 new DirectionalLegs(new Leg(75,60),new Leg(195,140))),2));
@@ -147,17 +149,59 @@ class StationSuggestionServiceTest {
     }
 
     @Test
-    void usesSelectedRadiusForOneStopAndMultiStopCorridors() {
-        var station = port(UUID.randomUUID(), new Point(10.11,106.5), "DC", 60.0, BigDecimal.valueOf(4000));
-        prepare(.4,260,List.of(station));
-        when(map.matrix(eq(A),eq(B),anyList())).thenReturn(
-                new Matrix(List.of(new DirectionalLegs(new Leg(75,60),new Leg(195,140))),2));
+    void oneStopSearchesFromOriginWhileMultiStopKeepsCorridor() {
+        var corridor = port(UUID.randomUUID(), new Point(10.11,106.5), "DC", 60.0, BigDecimal.valueOf(4000));
+        var behindOrigin = port(UUID.randomUUID(), new Point(10,105.88), "DC", 60.0, BigDecimal.valueOf(4000));
+        prepare(.4,260,List.of(corridor, behindOrigin));
+        when(map.matrix(eq(A),eq(B),eq(List.of(behindOrigin.point())))).thenReturn(
+                new Matrix(List.of(new DirectionalLegs(new Leg(20,30),new Leg(260,200))),2));
         var input = trip(.4,60,400,.15);
-        assertEquals(NO_FEASIBLE_SINGLE_STOP, service.compute(withRadius(input, B, 10.0), null, Locale.ROOT).mode());
-        assertEquals(SINGLE_STOP_POSSIBLE, service.compute(withRadius(input, B, 15.0), null, Locale.ROOT).mode());
+        var empty = service.compute(withRadius(input, B, 10.0), null, Locale.ROOT);
+        assertEquals(NO_FEASIBLE_SINGLE_STOP, empty.mode());
+        verify(map, never()).matrix(any(), any(), anyList());
+        var single = service.compute(withRadius(input, B, 15.0), null, Locale.ROOT);
+        assertEquals(SINGLE_STOP_POSSIBLE, single.mode());
+        assertEquals(behindOrigin.stationId(), single.stations().getFirst().stationId());
+
         when(map.route(A,B)).thenReturn(new Route(410,180,List.of(A,B)));
-        assertTrue(service.compute(withRadius(input, B, 10.0), null, Locale.ROOT).corridorStations().isEmpty());
-        assertEquals(1, service.compute(withRadius(input, B, 15.0), null, Locale.ROOT).corridorStations().size());
+        var multi = service.compute(withRadius(input, B, 15.0), null, Locale.ROOT);
+        assertEquals(MULTI_STOP_REQUIRED, multi.mode());
+        assertTrue(multi.corridorStations().stream().anyMatch(station -> station.stationId().equals(corridor.stationId())));
+        verify(map, times(1)).matrix(any(), any(), anyList());
+    }
+
+    @Test
+    void oneStopCapsRadiusAtInitialRangeIncludingEqualRadius() {
+        var inside = port(UUID.randomUUID(), new Point(10,106.05), "DC", 60.0, BigDecimal.ONE);
+        var outside = port(UUID.randomUUID(), new Point(10,106.13), "DC", 60.0, BigDecimal.ONE);
+        prepare(.125,260,List.of(inside, outside));
+        var input = trip(.125,60,400,.15);
+        double range = RangeCalculator.calculate(input, SETTINGS).initialRange();
+        when(map.matrix(eq(A),eq(B),eq(List.of(inside.point())))).thenReturn(
+                new Matrix(List.of(new DirectionalLegs(new Leg(8,12),new Leg(255,200))),2));
+        var capped = service.compute(withRadius(input, B, 20.0), null, Locale.ROOT);
+        var equal = service.compute(withRadius(input, B, range), null, Locale.ROOT);
+        assertEquals(SINGLE_STOP_POSSIBLE, capped.mode());
+        assertEquals(inside.stationId(), capped.stations().getFirst().stationId());
+        assertEquals(1, equal.stations().size());
+        verify(repository, times(2)).ports(any(), eq(CorridorFilter.bounds(List.of(A), range)));
+    }
+
+    @Test
+    void oneStopRanksOnlyStationsWithBothRoadLegsInRange() {
+        var points = List.of(new Point(10,106.01), new Point(10,106.02), new Point(10,106.03), new Point(10,106.04));
+        var ports = points.stream().map(point -> port(UUID.randomUUID(), point, "DC", 60.0, BigDecimal.ONE)).toList();
+        prepare(.4,260,ports);
+        when(map.matrix(eq(A),eq(B),eq(points))).thenReturn(new Matrix(List.of(
+                new DirectionalLegs(new Leg(115,90),new Leg(240,180)),
+                new DirectionalLegs(new Leg(10,10),new Leg(280,210)),
+                new DirectionalLegs(new Leg(15,12),new Leg(265,200)),
+                new DirectionalLegs(new Leg(20,15),new Leg(270,205))),8));
+        var result = service.suggest(ID,EMAIL,null,Locale.ROOT);
+        assertEquals(SINGLE_STOP_POSSIBLE,result.mode());
+        assertEquals(2,result.metadata().energyRejectedCandidates());
+        assertEquals(List.of(ports.get(2).stationId(), ports.get(3).stationId()),
+                result.stations().stream().map(station -> station.stationId()).toList());
     }
 
     private static Trip withRadius(Trip input, Point destination, Double radius) {

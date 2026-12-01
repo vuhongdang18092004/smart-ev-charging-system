@@ -16,6 +16,7 @@ import {
   OPERATOR_ACCESS,
   OPERATOR_STATUSES,
   STATION_ACCESS,
+  STATION_PHONE_MAX_LENGTH,
   STATION_STATUSES,
 } from "@/constants/management";
 import {
@@ -150,7 +151,6 @@ export const allowedBrandsSchema = z.object({ brandIds: z.array(id) });
 export const connectorSchema = z.object({
   connector_type_id: id,
   power_kw: optionalDecimal(4, 2, 9999.99),
-  price_per_kwh: optionalDecimal(8, 2, 99999999.99),
   code: optionalText(CONNECTOR_CODE_LENGTH),
   status: z.enum(CONNECTOR_STATUSES, { error: COPY.required }),
 });
@@ -174,7 +174,8 @@ export const stationImageSchema = z.object({
 });
 export const stationSchema = z.object({
   operator_id: id.optional(),
-  brand_id: id,
+  price_per_kwh: optionalDecimal(8, 2, 99999999.99),
+  phone: z.string().trim().max(STATION_PHONE_MAX_LENGTH, COPY.invalid).optional(),
   name: text(200),
   address: text(500),
   lat: coordinate(-90, 90),

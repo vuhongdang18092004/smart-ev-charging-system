@@ -1,4 +1,5 @@
 import { API_ENDPOINTS } from "@/constants/api-endpoints";
+import { STATION_MAP_PAGE_SIZE } from "@/constants/station-map";
 import axiosClient from "@/lib/axios-client";
 import type { ApiSuccess } from "@/types/api";
 import type {
@@ -21,7 +22,6 @@ export async function getStations(
 ) {
   const {
     keyword,
-    brandId,
     operatorId,
     status,
     locationType,
@@ -36,7 +36,6 @@ export async function getStations(
         signal,
         params: {
           keyword: keyword.trim() || undefined,
-          brandId: brandId || undefined,
           operatorId: operatorId || undefined,
           status: status || undefined,
           locationType: locationType || undefined,
@@ -55,6 +54,27 @@ export async function getStation(id: string, signal?: AbortSignal) {
       { signal },
     )
   ).data.data;
+}
+
+export async function getStationsForMap(
+  filters: StationFilters,
+  signal: AbortSignal,
+) {
+  const first = await getStations(
+    { ...filters, page: 0, size: STATION_MAP_PAGE_SIZE },
+    signal,
+  );
+  const stations = new Map(
+    first.content.map((station) => [station.id, station]),
+  );
+  for (let page = 1; page < first.total_pages; page += 1) {
+    const next = await getStations(
+      { ...filters, page, size: STATION_MAP_PAGE_SIZE },
+      signal,
+    );
+    for (const station of next.content) stations.set(station.id, station);
+  }
+  return { ...first, content: [...stations.values()] };
 }
 export async function createStation(body: CreateStationRequest) {
   return (

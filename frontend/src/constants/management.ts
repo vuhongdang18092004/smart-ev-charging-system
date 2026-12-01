@@ -60,6 +60,7 @@ export const COPY = {
   connectorType: "Loại đầu sạc",
   power: "Công suất (kW)",
   price: "Giá / kWh",
+  phone: "Số điện thoại trạm",
   actions: "Thao tác",
   select: "Chọn một mục",
   all: "Tất cả",
@@ -88,7 +89,7 @@ export const COPY = {
   signOut: "Đăng xuất",
   authDescription: "Dùng tài khoản quản trị được cấu hình trên backend.",
   authFailed: "Thông tin đăng nhập chưa đúng hoặc phiên làm việc đã kết thúc.",
-  noReference: "Thêm thương hiệu và đơn vị vận hành trước khi tạo trạm.",
+  noReference: "Thêm đơn vị vận hành trước khi tạo trạm.",
   enabled: "Có",
   disabled: "Không",
   empty: "—",
@@ -176,6 +177,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   connector_type_id: COPY.connectorType,
   power_kw: COPY.power,
   price_per_kwh: COPY.price,
+  phone: COPY.phone,
 };
 
 export const ROUTES = {
@@ -188,3 +190,4 @@ export const STATION_PAGE_SIZE = 10;
 export const STATION_DEFAULTS = { status: "open", access: "inherit" } as const;
 export const TIME_PLACEHOLDER = "HH:mm";
 export const TIME_MAX_LENGTH = "HH:mm:ss.ffffff".length;
+export const STATION_PHONE_MAX_LENGTH = 20;

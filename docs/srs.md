@@ -261,6 +261,14 @@ Hệ thống có thể cập nhật các thông tin thay đổi theo thời gian
 
 Cơ chế cập nhật theo thời gian thực sẽ được hoàn thiện trong quá trình phát triển.
 
+### 4.9. ChargeOps AI Support
+
+DRIVER có thể quản lý hội thoại, gửi tin bằng văn bản hoặc transcript, nhận phản hồi theo luồng, dừng và tạo lại câu trả lời. Backend Phase 1 hỗ trợ kiến thức phổ thông về xe điện và hướng dẫn sử dụng ứng dụng. Mobile Phase 2 bổ sung tab trợ lý, lịch sử, nhận dạng transcript và đọc câu trả lời trên thiết bị. Phase 3 cho phép tìm, tra cứu trạm và mở các màn hình nghiệp vụ hiện có từ Chat. Phase 4 cho phép đề xuất thay đổi yêu thích, xe cá nhân và hành trình đã lưu. Tài xế xác nhận riêng trước khi Backend thực hiện. Chức năng ghi ý định đến trạm cần service nghiệp vụ trước khi tích hợp AI. Thuật toán gợi ý trạm sạc tiếp tục chạy theo luồng nghiệp vụ hiện có.
+
+Xem [thiết kế Backend AI Support](ai-support-phase-1.md) và [tích hợp Mobile](ai-support-phase-2.md) và [tìm kiếm và điều hướng](ai-support-phase-3.md) cùng [xác nhận thao tác nghiệp vụ](ai-support-phase-4.md).
+
+Phase 5 bổ sung kiến thức EV, thông số và khả năng sạc của xe, tương thích xe–trạm, so sánh mẫu xe, ước tính chi phí, thời gian sạc và quãng đường còn lại. Giải thích thuật toán gợi ý nội bộ và nhóm chức năng mới về hướng dẫn sử dụng ứng dụng nằm ngoài phạm vi Phase 5. Xem [kiến thức và các phép tính hỗ trợ tài xế](ai-support-phase-5.md).
+
 ---
 
 ## 5. Dữ liệu mô phỏng

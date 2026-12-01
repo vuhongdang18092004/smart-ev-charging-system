@@ -4,7 +4,7 @@ Chạy thêm migration V5 sau V4. V5 chuyển giá từ cổng lên trạm, gi�
 
 Request và response trạm có `price_per_kwh` và `phone`. Khi sửa trạm, bỏ qua hai trường này để giữ giá và số điện thoại hiện tại. Gửi `phone` rỗng để xóa số điện thoại. Hợp đồng connector sử dụng các trường riêng của cổng, còn giá nằm trong response trạm. Frontend cũ cần chuyển thao tác giá sang form trạm.
 
-ADMIN quản lý toàn bộ danh mục qua `/api/brands` và `/api/vehicles-infor`. OPERATOR đọc và tạo bản ghi trong danh mục dùng chung, đồng thời chỉ sửa hoặc xóa bản ghi do chính mình tạo. Các bản ghi cũ có `created_by_user_id = NULL` và ADMIN quản lý. Xóa hãng còn liên kết trạm, mẫu xe hoặc chính sách sạc trả `409`. Xóa mẫu xe là xóa mềm và trả `409` khi còn xe cá nhân đang sử dụng.
+ADMIN quản lý toàn bộ danh mục qua `/api/brands` và `/api/vehicles-infor`. OPERATOR đọc và tạo bản ghi trong danh mục dùng chung, đồng thời chỉ sửa hoặc xóa bản ghi do chính mình tạo. Các bản ghi cũ có `created_by_user_id = NULL` và ADMIN quản lý. Xóa hãng còn liên kết mẫu xe hoặc chính sách sạc trả `409`. Xóa mẫu xe là xóa mềm và trả `409` khi còn xe cá nhân đang sử dụng.
 
 DRIVER dùng `GET /api/vehicle-options` để chọn mẫu xe và `/api/user-vehicles` để quản lý xe cá nhân. API dùng phiên JWT hiện có và kiểm tra chủ xe theo tài khoản đã xác thực. Xóa xe cá nhân là xóa mềm. V8 thêm tên riêng cho xe cá nhân và điền tên xe cũ từ tên mẫu xe. POST và PUT nhận `name` tối đa 100 ký tự. Khi tạo, bỏ trống để dùng tên mẫu. Khi sửa, bỏ qua trường `name` để giữ tên hiện tại hoặc gửi chuỗi rỗng để dùng lại tên mẫu.
 
@@ -14,7 +14,7 @@ Cấu hình tài khoản quản trị bằng `SPRING_SECURITY_USER_NAME` và `SP
 
 Frontend mặc định ở `http://localhost:3000`, backend ở `http://localhost:8080/api`. Dùng `FRONTEND_ALLOWED_ORIGINS` và `NEXT_PUBLIC_API_BASE_URL` để đổi địa chỉ.
 
-Response thành công gồm `success` và `data`, lỗi nghiệp vụ gồm `success`, `code` và `message`. JSON dùng snake_case. GET danh sách trạm nhận `keyword`, `brandId`, `operatorId`, `status`, `page` (từ 0) và `size` (tối đa 100). Kết quả sắp xếp theo tên và ID. POST trạm nhận `{ station, connectors }`. PUT trạm nhận các trường thông tin trạm. Xóa trạm là xóa mềm.
+Response thành công gồm `success` và `data`, lỗi nghiệp vụ gồm `success`, `code` và `message`. JSON dùng snake_case. GET danh sách trạm nhận `keyword`, `operatorId`, `status`, `locationType`, `parkingFeeType`, `page` (từ 0) và `size` (tối đa 100). Kết quả sắp xếp theo tên và ID. POST trạm nhận `{ station, connectors }`. PUT trạm nhận các trường thông tin trạm. Giá sạc `price_per_kwh` thuộc trạm. V16 bỏ liên kết một hãng trên trạm. Quyền phục vụ từng hãng tiếp tục theo chính sách truy cập và danh sách hãng cho phép của đơn vị vận hành. Xóa trạm là xóa mềm.
 
 Mỗi connector là một cổng riêng. Mỗi nhóm trong `connectors` khi tạo trạm, hoặc body của `POST /api/stations/{id}/connectors`, nhận `quantity` từ 1 đến 50, mặc định 1. Có thể gửi `code_prefix` để sinh mã dạng `CCS-1`; nếu bỏ trống, mã có dạng `#1`. Để chỉ định mã chính xác, gửi `code` khi tạo một cổng và bỏ qua tiền tố. POST thêm cổng trả mảng các cổng đã tạo. `PUT /api/connectors/{id}` sửa thông tin và trạng thái của riêng cổng đó. `DELETE /api/connectors/{id}` xóa cổng và trả 204.
 

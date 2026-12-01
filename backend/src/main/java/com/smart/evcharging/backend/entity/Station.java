@@ -24,10 +24,6 @@ public class Station extends BaseEntity {
     @JoinColumn(name = "operator_id", nullable = false)
     private UserAccount operator;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "brand_id", nullable = false)
-    private Brand brand;
-
     @Column(nullable = false, length = 200)
     private String name;
 

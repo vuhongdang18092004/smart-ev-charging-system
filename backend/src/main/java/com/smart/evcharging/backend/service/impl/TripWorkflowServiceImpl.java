@@ -51,7 +51,7 @@ public class TripWorkflowServiceImpl implements TripWorkflowService {
     @Override
     public Preview preview(String email, TripPlanRequest request) {
         Computation computation = computations.owned(request.suggestionId(), email);
-        Ranking ranking = ranking(computation.result(), request);
+        validatePreview(computation.result(), request);
         Trip input = computation.input();
         Energy energy = RangeCalculator.calculate(input, settings);
         Point previous = input.origin();
@@ -87,18 +87,22 @@ public class TripWorkflowServiceImpl implements TripWorkflowService {
         UUID id = UUID.randomUUID();
         var preview = new Preview(id, request.source(), List.copyOf(geometry), distance, driving, charging,
                 driving + charging, charged, cost, destinationSoc, List.copyOf(stops));
-        previews.put(id, email, new SaveCandidate(computation, preview, ranking));
+        previews.put(id, email, new SaveCandidate(computation, preview));
         return preview;
     }
 
     @Override
     public Saved save(String email, UUID planId) {
         SaveCandidate candidate = previews.owned(planId, email);
+        if (candidate.preview.source() != Source.manual
+                || candidate.computation.result().mode() != StationSuggestionResponse.Mode.MULTI_STOP_REQUIRED) {
+            throw invalid();
+        }
         synchronized (candidate) {
             if (candidate.saved == null) {
                 var computation = candidate.computation;
                 candidate.saved = savedTrips.save(email, computation.request(), computation.input(), candidate.preview,
-                        candidate.ranking.rank(), candidate.ranking.score(), computation.result().effectiveWeights(),
+                        null, null, computation.result().effectiveWeights(),
                         computation.result().tripSummary().targetSoc(), computation.result().tripSummary().reserveSoc(),
                         computation.input().searchRadiusKm() == null ? settings.defaultSearchRadiusKm() : computation.input().searchRadiusKm());
             }
@@ -113,20 +117,21 @@ public class TripWorkflowServiceImpl implements TripWorkflowService {
         return Math.max(0, arrival);
     }
 
-    private static Ranking ranking(StationSuggestionResponse result, TripPlanRequest request) {
-        if (request.source() == Source.manual) return new Ranking(null, null);
-        if (request.stops().isEmpty() && result.mode() == StationSuggestionResponse.Mode.NO_CHARGE_REQUIRED) {
-            return new Ranking(1, null);
+    private static void validatePreview(StationSuggestionResponse result, TripPlanRequest request) {
+        if (request.source() == Source.manual) {
+            if (result.mode() != StationSuggestionResponse.Mode.MULTI_STOP_REQUIRED || request.stops().size() < 2) {
+                throw invalid();
+            }
+            return;
         }
+        if (request.stops().isEmpty() && result.mode() == StationSuggestionResponse.Mode.NO_CHARGE_REQUIRED) return;
         if (request.stops().size() != 1 || result.mode() != StationSuggestionResponse.Mode.SINGLE_STOP_POSSIBLE) {
             throw invalid();
         }
         var stop = request.stops().getFirst();
-        return result.stations().stream()
-                .filter(station -> station.stationId().equals(stop.stationId()) && station.recommendedConnector() != null
-                        && station.recommendedConnector().id().equals(stop.connectorId()))
-                .map(station -> new Ranking(station.rank(), station.wsmScore()))
-                .findFirst().orElseThrow(TripWorkflowServiceImpl::invalid);
+        boolean recommended = result.stations().stream().anyMatch(station -> station.stationId().equals(stop.stationId())
+                && station.recommendedConnector() != null && station.recommendedConnector().id().equals(stop.connectorId()));
+        if (!recommended) throw invalid();
     }
 
     private static CustomBusinessException invalid() {
@@ -134,18 +139,15 @@ public class TripWorkflowServiceImpl implements TripWorkflowService {
     }
 
     private record Computation(StationSuggestionRequest request, Trip input, StationSuggestionResponse result) {}
-    private record Ranking(Integer rank, Double score) {}
 
     private static final class SaveCandidate {
         final Computation computation;
         final Preview preview;
-        final Ranking ranking;
         Saved saved;
 
-        SaveCandidate(Computation computation, Preview preview, Ranking ranking) {
+        SaveCandidate(Computation computation, Preview preview) {
             this.computation = computation;
             this.preview = preview;
-            this.ranking = ranking;
         }
     }
 }

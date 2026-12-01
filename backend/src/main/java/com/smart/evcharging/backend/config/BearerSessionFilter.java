@@ -20,6 +20,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 @RequiredArgsConstructor
 final class BearerSessionFilter extends OncePerRequestFilter {
+    static final Object JWT_AUTHENTICATION = new Object();
     private final AuthTokenCodec codec;
     private final UserAccountRepository users;
     private final AuthSessionRepository sessions;
@@ -61,6 +62,7 @@ final class BearerSessionFilter extends OncePerRequestFilter {
         }
         var authentication = UsernamePasswordAuthenticationToken.authenticated(user.getEmail(), null,
                 AuthorityUtils.createAuthorityList("ROLE_" + user.getRole().toUpperCase(Locale.ROOT)));
+        authentication.setDetails(JWT_AUTHENTICATION);
         var context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(authentication);
         SecurityContextHolder.setContext(context);

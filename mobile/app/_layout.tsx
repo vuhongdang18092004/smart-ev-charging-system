@@ -60,6 +60,7 @@ function RootNavigator() {
               <Stack.Screen name="vehicles" options={{ title: VEHICLE_COPY.title }} />
               <Stack.Screen name="stations/[id]" options={{ title: DRIVER_COPY.stationDetail }} />
               <Stack.Screen name="news/[slug]" options={{ title: DRIVER_COPY.article }} />
+              <Stack.Screen name="saved-trips" options={{ title: "Hành trình đã lưu" }} />
               <Stack.Screen name="favorites" options={{ title: 'Trạm sạc yêu thích' }} />
               <Stack.Screen name="station-map" options={{ title: 'Bản đồ trạm sạc' }} />
               <Stack.Screen name="stations/[id]/feedback" options={({ route }) => ({
