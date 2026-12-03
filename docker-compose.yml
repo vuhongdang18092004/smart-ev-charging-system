@@ -1,0 +1,114 @@
+name: chargeops
+
+services:
+  postgres:
+    image: postgres:18.4
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ev_charging_system_db}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in the root .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  pgadmin:
+    image: dpage/pgadmin4:9.18
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:-}
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+      - ./pgadmin-servers.json:/pgadmin4/servers.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${CHARGEOPS_PGADMIN_PORT:-5050}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/misc/ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    env_file:
+      - ${CHARGEOPS_BACKEND_ENV_FILE:-./backend/.env}
+    environment:
+      DOTENV_ENABLED: "false"
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:-ev_charging_system_db}
+      DB_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in the root .env}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env}
+      FLYWAY_ENABLED: ${CHARGEOPS_FLYWAY_ENABLED:-false}
+      SERVER_PORT: "8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${CHARGEOPS_BACKEND_BIND:-0.0.0.0}:${CHARGEOPS_BACKEND_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "4", "--output", "/dev/null", "http://127.0.0.1:8080/api/public/blog-posts?size=1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    environment:
+      WEB_BACKEND_API_URL: http://backend:8080/api
+      WEB_AUTH_ORIGIN: ${WEB_AUTH_ORIGIN:-http://localhost:3000}
+      WEB_AUTH_REFRESH_MAX_AGE: ${WEB_AUTH_REFRESH_MAX_AGE:-604800}
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${CHARGEOPS_FRONTEND_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login', {redirect:'manual'}).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  ngrok:
+    image: ngrok/ngrok:3
+    restart: unless-stopped
+    command: ["http", "http://backend:8080", "--url", "https://${NGROK_DOMAIN:-lesser-snazzy-gorged.ngrok-free.dev}", "--config", "/etc/ngrok.yml", "--log", "stdout"]
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
+      NGROK_DOMAIN: ${NGROK_DOMAIN:-lesser-snazzy-gorged.ngrok-free.dev}
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - >
+          exec 3<>/dev/tcp/127.0.0.1/4040;
+          printf 'GET /api/tunnels HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3;
+          grep -Fq -- "https://$$NGROK_DOMAIN" <&3
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - ./ngrok.yml:/etc/ngrok.yml:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${CHARGEOPS_NGROK_INSPECTOR_PORT:-4040}:4040"
+
+volumes:
+  pgadmin_data:
+  postgres_data:
+    external: true
+    name: ${POSTGRES_VOLUME:?Set POSTGRES_VOLUME to the approved Docker volume in the root .env}

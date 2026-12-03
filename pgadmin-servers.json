@@ -1,0 +1,13 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "ChargeOps - PostgreSQL Docker (chinh thuc)",
+      "Group": "ChargeOps",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "ev_charging_system_db",
+      "Username": "postgres",
+      "SSLMode": "prefer"
+    }
+  }
+}

@@ -51,7 +51,7 @@ Sequence tăng theo từng kết nối. Reconnect nhận snapshot mới và sequ
 | `GEMINI_API_KEY` / `GEMINI_MODEL` | Rỗng. Model ID không có tiền tố `models/`. |
 | `AI_WORKERS` / `AI_QUEUE_CAPACITY` | 4 / 16 |
 | `AI_MAX_SUBSCRIPTIONS` | 32 |
-| `AI_CONTEXT_MESSAGES` / `AI_CONTEXT_TOKEN_BUDGET` | 20 / 18000 |
+| `AI_MAX_ESTIMATED_INPUT_TOKENS` / `AI_TOOL_OUTPUT_TOKENS` | 6000 / 768 |
 | `AI_MAX_OUTPUT_TOKENS` | 1024 |
 | `AI_GENERATION_TIMEOUT_SECONDS` | 60, gồm thời gian chờ worker |
 
@@ -67,3 +67,7 @@ Chạy Maven Wrapper với `verify` trên PostgreSQL tạm. Bật `FLYWAY_ENABLE
 - Cấu hình và quy ước ứng dụng. `AiConfig.java`, `AiProperties.java`, `SecurityConfig.java`, `BearerSessionFilter.java`, `GlobalExceptionHandler.java`, `ErrorCodes.java`, `messages.properties`, `application.yaml`, `backend/.env.example`.
 - Kiểm thử. `AiSupportIntegrationTests.java`, `AiContextBuilderTest.java`, `AiToolsTest.java`, `GeminiClientTest.java`, `AuthIntegrationTests.java`.
 - Tài liệu. `ai-support-phase-1.md` và `srs.md`.
+
+## Chuyển dịch vụ AI
+
+Backend chọn provider khi khởi động. Dùng `AI_PROVIDER=gemini` với `GEMINI_API_KEY` và `GEMINI_MODEL`, hoặc `AI_PROVIDER=groq` với `GROQ_API_KEY` và `GROQ_MODEL` (mặc định `qwen/qwen3.8-27b`). Giữ cả hai cấu hình trong `backend/.env` và khởi động lại Backend sau khi chuyển. Cả hai provider dùng chung API cho Mobile và cơ chế xác nhận thao tác.

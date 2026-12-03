@@ -11,8 +11,6 @@ const log = createDevLogger('HTTP');
 const requests = new WeakMap<InternalAxiosRequestConfig, { requestId: number; started: number }>();
 let sequence = 0;
 
-const aiRoute = (url?: string) => url?.startsWith('/v1/ai/') === true;
-
 function requestDetails(request?: InternalAxiosRequestConfig) {
   const trace = request && requests.get(request);
   return {
@@ -31,12 +29,10 @@ interface SessionTransport {
 let session: SessionTransport | undefined;
 export function configureSessionTransport(transport: SessionTransport) { session = transport; }
 
-export function getSessionTransport() { return session; }
-
 axiosClient.interceptors.request.use((request) => {
   if (isDevelopmentLogging) {
     requests.set(request, { requestId: ++sequence, started: Date.now() });
-    log.debug('request', { ...requestDetails(request), params: request.params, body: aiRoute(request.url) ? undefined : request.data, timeoutMs: request.timeout });
+    log.debug('request', { ...requestDetails(request), params: request.params, body: request.data, timeoutMs: request.timeout });
   }
   if (!MOBILE_API_URL) {
     log.error('request blocked', { ...requestDetails(request), kind: 'configuration', code: 'error.api-config' });
@@ -51,7 +47,7 @@ axiosClient.interceptors.request.use((request) => {
 
 axiosClient.interceptors.response.use((response) => {
   if (isDevelopmentLogging) log.info('response', {
-    ...requestDetails(response.config), status: response.status, body: aiRoute(response.config.url) ? undefined : response.data,
+    ...requestDetails(response.config), status: response.status, body: response.data,
   });
   return response;
 }, async (error: unknown) => {
@@ -65,7 +61,7 @@ axiosClient.interceptors.response.use((response) => {
     : error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT' ? 'timeout' : 'network';
   if (isDevelopmentLogging) {
     const details = { ...requestDetails(request), kind, status: error.response?.status,
-      timeoutMs: request?.timeout, code: error.code, body: aiRoute(request?.url) ? undefined : error.response?.data };
+      timeoutMs: request?.timeout, code: error.code, body: error.response?.data };
     if (error.response && error.response.status < 500) log.warn('request failed', details);
     else log.error('request failed', details);
   }

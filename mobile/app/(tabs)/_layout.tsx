@@ -35,10 +35,6 @@ export default function TabLayout() {
           tabBarIcon: ({ color }) => <Ionicons size={24} name="flash-outline" color={typeof color === 'string' ? color : colors.icon} />,
         }}
       />
-      <Tabs.Screen name="ai-chat" options={{
-        title: 'AI Support',
-        tabBarIcon: ({ color }) => <Ionicons name="sparkles-outline" size={24} color={typeof color === 'string' ? color : colors.icon} />,
-      }} />
       <Tabs.Screen name="news" options={{
         title: 'Blog',
         tabBarIcon: ({ color }) => <Ionicons name="newspaper-outline" size={24} color={typeof color === 'string' ? color : colors.icon} />,

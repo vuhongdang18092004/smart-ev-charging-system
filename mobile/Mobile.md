@@ -79,7 +79,6 @@ mobile/
 │   │   ├── favorites/
 │   │   ├── charging/
 │   │   ├── payments/
-│   │   ├── ai-chat/
 │   │   ├── reports/
 │   │   └── profile/
 │   │
@@ -147,7 +146,6 @@ The application helps EV drivers:
 - Navigate to charging stations.
 - Manage vehicles and favorite stations.
 - Interact with charging, queue and payment features when supported by backend APIs.
-- Communicate with an AI support chatbot.
 
 Backend: Java Spring Boot REST API.
 
@@ -361,16 +359,7 @@ Remember: `EXPO_PUBLIC_*` variables are included in the client bundle and are no
 - Follow the backend's verified payment confirmation mechanism.
 - Do not expose banking provider secrets in the mobile application.
 
-## 13. AI Chat Rules
-
-- Gemini API calls must go through the backend.
-- Do not embed Gemini API keys in the mobile application.
-- Treat AI-generated information as unverified unless grounded in backend data.
-- Do not fabricate station availability, prices or charging compatibility.
-- Handle AI service errors, rate limits and timeouts gracefully.
-- Avoid sending unnecessary personal data to AI services.
-
-## 14. Naming Conventions
+## 13. Naming Conventions
 
 - React components: PascalCase.
 - Component files: PascalCase.
@@ -382,7 +371,7 @@ Remember: `EXPO_PUBLIC_*` variables are included in the client bundle and are no
 - Service functions: descriptive action names such as `getStations`, `getStationById`.
 - Prefer named exports for reusable modules; use default exports where Expo Router requires them.
 
-## 15. Code Quality
+## 14. Code Quality
 
 - Follow existing ESLint rules.
 - Avoid unused imports and variables.
@@ -397,7 +386,7 @@ Remember: `EXPO_PUBLIC_*` variables are included in the client bundle and are no
 - Clean up subscriptions, timers and listeners.
 - Never silently swallow errors.
 
-## 16. Testing
+## 15. Testing
 
 For changed business logic:
 
@@ -408,7 +397,7 @@ For changed business logic:
 - Do not claim tests passed unless they were executed.
 - Report any tests that could not be run.
 
-## 17. AI Agent Workflow
+## 16. AI Agent Workflow
 
 Before implementing a task:
 
@@ -437,7 +426,7 @@ After implementation:
 4. Summarize changed files and implemented behavior.
 5. Report remaining issues or assumptions.
 
-## 18. Definition of Done
+## 17. Definition of Done
 
 A task is complete only when:
 

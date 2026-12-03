@@ -12,6 +12,8 @@ The project consists of three main applications:
 * **Mobile** — Cross-platform mobile application built with React Native.
 * **Backend** — Backend system built with Java and Spring Boot.
 
+The previous AI Chat implementation has been removed. AI Support remains a planned feature in [the SRS](docs/srs.md). The [legacy implementation notes](docs/archive/legacy-ai-support/README.md) are archived for reference.
+
 ## Technology Stack
 
 ### Frontend

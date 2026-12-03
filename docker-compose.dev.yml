@@ -1,0 +1,14 @@
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:${CHARGEOPS_DEV_POSTGRES_PORT:-15432}:5432"
+
+  backend:
+    profiles: ["demo-only"]
+
+  frontend:
+    profiles: ["demo-only"]
+
+  ngrok:
+    command: ["http", "http://host.docker.internal:8080", "--url", "https://${NGROK_DOMAIN:-lesser-snazzy-gorged.ngrok-free.dev}", "--config", "/etc/ngrok.yml", "--log", "stdout"]
+    depends_on: !reset {}
