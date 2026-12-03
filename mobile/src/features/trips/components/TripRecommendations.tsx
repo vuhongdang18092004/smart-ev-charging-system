@@ -1,10 +1,12 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { ThemedText } from '@/components/themed-text';
 import { BaseButton } from '@/src/components/base/BaseButton';
 import { DriverCard } from '@/src/components/layout/DriverScreen';
 import { ApiError, describeApiError } from '@/src/lib/api/apiError';
+import { QUERY, formatDate } from '@/src/features/membership/constants';
+import { useMembership } from '@/src/features/membership/hooks';
 import { createDevLogger } from '@/src/lib/logging/devLogger';
 import { TRIP_COPY as copy } from '../constants/tripCopy';
 import type { TripDraft } from '../schemas/tripDraftSchema';
@@ -33,6 +35,9 @@ export function TripRecommendations({ draft }: { draft: TripDraft }) {
 // A new input starts a new session, even if the driver later returns to the old input.
 function TripRecommendationSession({ draft }: { draft: TripDraft }) {
   const router = useRouter();
+  const cache = useQueryClient();
+  const membership = useMembership();
+  const [quotaRejected, setQuotaRejected] = useState(false);
   const mutation = useMutation({ mutationFn: service.suggest });
   const previewMutation = useMutation({ mutationFn: service.preview });
   const saving = useMutation({ mutationFn: service.save });
@@ -53,6 +58,10 @@ function TripRecommendationSession({ draft }: { draft: TripDraft }) {
     setError('');
     try { await action(); }
     catch (failure) {
+      if (operation === 'suggest' && failure instanceof ApiError && failure.code === 'error.suggestion-quota-exhausted') {
+        setQuotaRejected(true);
+        return;
+      }
       const details = describeApiError(failure);
       const kind = failure instanceof SuggestionInputError ? 'input-validation'
         : failure instanceof SuggestionResponseError ? 'response-validation' : details.kind;
@@ -79,7 +88,9 @@ function TripRecommendationSession({ draft }: { draft: TripDraft }) {
       setManual(undefined);
       setOpenStation(undefined);
       setSaved(false);
-      setCurrent(await mutation.mutateAsync(input));
+      setQuotaRejected(false);
+      try { setCurrent(await mutation.mutateAsync(input)); }
+      finally { await cache.invalidateQueries({ queryKey: QUERY.membership }); }
     }, copy.calculationFailed);
   }
 
@@ -123,6 +134,12 @@ function TripRecommendationSession({ draft }: { draft: TripDraft }) {
 
   return (
     <DriverCard>
+      {membership.data && <ThemedText>{`C\u00f2n ${membership.data.total_remaining} l\u01b0\u1ee3t g\u1ee3i \u00fd`}</ThemedText>}
+      {(membership.data?.total_remaining === 0 || (quotaRejected && (!membership.data || membership.isError))) && <>
+        <ThemedText accessibilityRole="alert">B\u1ea1n \u0111\u00e3 h\u1ebft l\u01b0\u1ee3t g\u1ee3i \u00fd.</ThemedText>
+        {membership.data && <ThemedText>{`L\u01b0\u1ee3t mi\u1ec5n ph\u00ed \u0111\u01b0\u1ee3c \u0111\u1eb7t l\u1ea1i v\u00e0o ${formatDate(membership.data.next_reset_at)}`}</ThemedText>}
+        {membership.data?.can_upgrade && <BaseButton secondary label="N\u00e2ng c\u1ea5p VIP" onPress={() => router.push('/vip')} />}
+      </>}
       <BaseButton label={mutation.isPending ? copy.calculating : copy.suggest} icon="flash" disabled={busy} onPress={suggest} />
       {!!error && <ThemedText accessibilityRole="alert">{error}</ThemedText>}
       {result && <>

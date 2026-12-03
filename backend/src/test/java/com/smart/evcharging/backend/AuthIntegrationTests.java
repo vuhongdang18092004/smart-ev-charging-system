@@ -560,11 +560,37 @@ class AuthIntegrationTests {
     }
 
     @Test
-    void blogWorkflowEnforcesOwnershipAndPublishedVisibility() throws Exception {
+    void adminPaymentApiReturnsDriverAndEmailStatusOnlyToAdmins() throws Exception {
         String admin = fixtureSession("admin").accessToken();
         assertEquals(400, request("/api/admin/membership/config", "PATCH", "{\"vip_price_vnd\":10000.5}", admin));
         assertEquals(200, request("/api/admin/membership/config", "PATCH", "{\"vip_price_vnd\":10000}", admin));
-        assertEquals(200, get("/api/admin/payments", admin));
+        var driver = fixtureSession("driver");
+        String operator = fixtureSession("operator").accessToken();
+        String path = "/api/admin/payments?status=PAID&page=0&size=100";
+        UUID payment = jdbc.sql("""
+                INSERT INTO payment_orders (user_id, amount_vnd, description, status, expires_at, paid_at,
+                    fulfilled_at, confirmation_email_status, confirmation_email_sent_at)
+                VALUES (?,10000,'VIPTEST','PAID',now()+interval '1 day',now(),now(),'SENT',now())
+                RETURNING id
+                """).param(driver.user().id()).query(UUID.class).single();
+        var response = new tools.jackson.databind.json.JsonMapper().readTree(responseBody(path, admin));
+        var row = response.path("data").path("content").valueStream()
+                .filter(value -> payment.toString().equals(value.path("payment").path("payment_id").asText()))
+                .findFirst().orElseThrow();
+        assertEquals(driver.user().id().toString(), row.path("user_id").asText());
+        assertEquals(driver.user().name(), row.path("driver_name").asText());
+        assertEquals(driver.user().email(), row.path("driver_email").asText());
+        assertEquals("SENT", row.path("confirmation_email_status").asText());
+        assertTrue(row.path("confirmation_email_sent_at").isString());
+        assertFalse(row.has("password_hash"));
+        assertEquals(401, get(path, null));
+        assertEquals(403, get(path, operator));
+        assertEquals(403, get(path, driver.accessToken()));
+    }
+
+    @Test
+    void blogWorkflowEnforcesOwnershipAndPublishedVisibility() throws Exception {
+        String admin = fixtureSession("admin").accessToken();
         AuthSessionResponse author = fixtureSession("operator");
         AuthSessionResponse other = fixtureSession("operator");
         String operator = author.accessToken();

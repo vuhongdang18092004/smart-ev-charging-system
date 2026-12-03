@@ -15,7 +15,11 @@ import {
   VEHICLE_INFO_ROUTE,
 } from "@/constants/vehicle-info";
 
+import { VIP_COPY, VIP_ROUTES } from "@/constants/vip";
+
 const navigation = [
+  { href: VIP_ROUTES.config, label: VIP_COPY.config },
+  { href: VIP_ROUTES.payments, label: VIP_COPY.payments },
   { href: VEHICLE_INFO_ROUTE, label: VEHICLE_INFO_COPY.title },
   { href: BLOG_ROUTE, label: BLOG_COPY.title },
   { href: ROUTES.stations, label: COPY.stations },

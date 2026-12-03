@@ -10,6 +10,7 @@ import { AUTH_COPY } from '@/src/constants/authCopy';
 import { radius, sizing, spacing } from '@/src/constants/theme';
 import { useAuthForm } from '@/src/features/auth/hooks/useAuthForm';
 import { VEHICLES_ROUTE } from '@/src/features/vehicles/constants';
+import { MembershipCard } from '@/src/features/membership/components/MembershipCard';
 import { useAuth } from '@/src/providers/AuthProvider';
 
 export function ProfileScreen() {
@@ -31,6 +32,7 @@ export function ProfileScreen() {
           </View>
         </View>
       </DriverCard>
+      <MembershipCard />
       <ThemedText type="defaultSemiBold">Quản lý tài khoản và xe điện</ThemedText>
       <DriverCard>
         <BaseButton label="Quản lý xe" icon="car-sport-outline" secondary onPress={() => router.push(VEHICLES_ROUTE)} />

@@ -57,11 +57,15 @@ function RootNavigator() {
             </Stack.Protected>
             <Stack.Protected guard={state.status === 'authenticated'}>
               <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+              <Stack.Screen name="vip" options={{ title: 'ChargeOps VIP' }} />
+              <Stack.Screen name="vip-payment" options={{ title: 'Thanh toán VIP' }} />
+              <Stack.Screen name="payment-history" options={{ title: 'Lịch sử thanh toán' }} />
               <Stack.Screen name="vehicles" options={{ title: VEHICLE_COPY.title }} />
               <Stack.Screen name="stations/[id]" options={{ title: DRIVER_COPY.stationDetail }} />
               <Stack.Screen name="news/[slug]" options={{ title: DRIVER_COPY.article }} />
               <Stack.Screen name="saved-trips" options={{ title: "Hành trình đã lưu" }} />
               <Stack.Screen name="favorites" options={{ title: 'Trạm sạc yêu thích' }} />
+              <Stack.Screen name="station-list" options={{ headerShown: false }} />
               <Stack.Screen name="station-map" options={{ title: 'Bản đồ trạm sạc' }} />
               <Stack.Screen name="stations/[id]/feedback" options={({ route }) => ({
                 title: (route.params as { mode?: string } | undefined)?.mode === 'report' ? 'Báo cáo sự cố trạm' : 'Đánh giá trạm sạc',

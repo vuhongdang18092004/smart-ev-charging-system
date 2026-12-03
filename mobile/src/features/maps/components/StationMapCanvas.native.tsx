@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { StyleSheet, View } from 'react-native';
 import MapView, { Marker, type LatLng } from 'react-native-maps';
+import { radius } from '@/src/constants/theme';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { hasStationCoordinates } from '@/src/features/stations/utils/stationLocation';
@@ -13,13 +15,14 @@ function closeRegion(point: LatLng) {
   return { ...point, latitudeDelta: 0.035, longitudeDelta: 0.035 };
 }
 
-export default function StationMapCanvas({ stations, selectedId, location, onSelect }: StationMapCanvasProps) {
+export default function StationMapCanvas({ stations, selectedId, location, initialRegion, cameraTarget, onRegionComplete, onSelect }: StationMapCanvasProps) {
   const map = useRef<MapView>(null);
   const [ready, setReady] = useState(false);
   const colors = Colors[useColorScheme()];
 
   useEffect(() => {
     if (!ready || !map.current) return;
+    if (initialRegion) return;
     if (location) {
       map.current.animateToRegion(closeRegion({ longitude: location[0], latitude: location[1] }));
       return;
@@ -32,16 +35,27 @@ export default function StationMapCanvas({ stations, selectedId, location, onSel
     } else {
       map.current.fitToCoordinates(points, { edgePadding, animated: true });
     }
-  }, [location, ready, stations]);
+  }, [initialRegion, location, ready, stations]);
+
+  useEffect(() => {
+    if (ready && initialRegion && cameraTarget) map.current?.animateToRegion(cameraTarget);
+  }, [initialRegion, ready, cameraTarget]);
 
   return (
-    <MapView ref={map} style={styles.map} initialRegion={vietnam} onMapReady={() => setReady(true)}
+    <MapView ref={map} style={initialRegion ? StyleSheet.absoluteFill : styles.map} initialRegion={initialRegion ?? vietnam}
+      onRegionChangeComplete={onRegionComplete} onMapReady={() => setReady(true)}
       moveOnMarkerPress={false} toolbarEnabled={false}>
       {stations.filter(hasStationCoordinates).map((station) => (
         <Marker key={station.id} coordinate={{ latitude: station.lat, longitude: station.lng }}
           // Android's marker setter unboxes the color, so keep it defined when selection changes.
           title={station.name} pinColor={station.id === selectedId ? colors.tint : colors.danger}
-          onPress={() => onSelect(station.id)} />
+          onPress={() => onSelect(station.id)}>
+          {initialRegion && <View style={[styles.marker, { backgroundColor: station.id === selectedId ? colors.tint : colors.surface,
+            borderColor: station.status === 'maintenance' ? colors.warning : colors.tint }] }>
+            <Ionicons name={station.status === 'maintenance' ? 'construct-outline' : 'flash-outline'} size={16}
+              color={station.id === selectedId ? colors.onTint : station.status === 'maintenance' ? colors.warning : colors.tint} />
+          </View>}
+        </Marker>
       ))}
       {location && <Marker coordinate={{ longitude: location[0], latitude: location[1] }}
         title="Vị trí của tôi" pinColor={colors.tint} />}
@@ -49,4 +63,4 @@ export default function StationMapCanvas({ stations, selectedId, location, onSel
   );
 }
 
-const styles = StyleSheet.create({ map: { width: '100%', height: 380 } });
+const styles = StyleSheet.create({ map: { width: '100%', height: 380 }, marker: { width: 29, height: 29, borderRadius: radius.pill, borderWidth: 2, alignItems: 'center', justifyContent: 'center' } });

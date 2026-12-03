@@ -1,5 +1,8 @@
 package com.smart.evcharging.backend.service;
 
+import static com.smart.evcharging.backend.dto.response.PaymentResponse.ConfirmationEmailStatus.*;
+
+import com.smart.evcharging.backend.dto.response.PaymentResponse.ConfirmationEmailStatus;
 import com.smart.evcharging.backend.repository.PaymentOrderRepository;
 import com.smart.evcharging.backend.repository.PaymentOrderRepository.Confirmation;
 import java.io.IOException;
@@ -57,19 +60,20 @@ public class VipPaymentConfirmation {
     @TransactionalEventListener
     public void afterCommit(PaymentFulfilled event) {
         try {
-            executor.execute(() -> send(event.paymentId()));
+            executor.execute(() -> persistResult(event.paymentId(), send(event.paymentId())));
         } catch (RuntimeException ex) {
             log.warn("VIP confirmation scheduling failed paymentId={} category={}", event.paymentId(),
                     ex.getClass().getSimpleName());
+            persistResult(event.paymentId(), FAILED);
         }
     }
 
-    private void send(UUID paymentId) {
+    private ConfirmationEmailStatus send(UUID paymentId) {
         try {
             var confirmation = orders.confirmation(paymentId);
             if (confirmation.isEmpty()) {
                 log.warn("VIP confirmation skipped paymentId={} reason=no-verified-recipient", paymentId);
-                return;
+                return SKIPPED;
             }
             var details = confirmation.get();
             var message = mail.createMimeMessage();
@@ -80,9 +84,20 @@ public class VipPaymentConfirmation {
             helper.setText(render(details), true);
             mail.send(message);
             log.info("VIP confirmation sent paymentId={}", paymentId);
+            return SENT;
         } catch (Exception ex) {
             log.warn("VIP confirmation delivery failed paymentId={} category={}", paymentId,
                     ex.getClass().getSimpleName());
+            return FAILED;
+        }
+    }
+
+    private void persistResult(UUID paymentId, ConfirmationEmailStatus status) {
+        try {
+            orders.finishConfirmation(paymentId, status);
+        } catch (RuntimeException ex) {
+            log.warn("VIP confirmation status update failed paymentId={} status={} category={}", paymentId,
+                    status, ex.getClass().getSimpleName());
         }
     }
 

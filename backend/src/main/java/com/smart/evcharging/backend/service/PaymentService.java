@@ -86,7 +86,8 @@ public class PaymentService {
                 || link.getCheckoutUrl() == null || link.getQrCode() == null) {
             throw error(PAYMENT_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE);
         }
-        orders.link(view.paymentId(), link.getPaymentLinkId(), link.getQrCode(), link.getCheckoutUrl());
+        orders.link(view.paymentId(), link.getPaymentLinkId(), link.getQrCode(), link.getCheckoutUrl(),
+                link.getBin(), link.getAccountNumber(), link.getAccountName());
         log.info("VIP payment link received paymentId={}", view.paymentId());
         return order(view.paymentId(), false).view();
     }
@@ -101,11 +102,13 @@ public class PaymentService {
     }
 
     public PaginatedResponse<AdminPayment> list(Status status, Pageable page) {
-        return PaginatedResponse.from(orders.history(null, status, page)
-                .map(order -> new AdminPayment(order.userId(), order.view())));
+        return PaginatedResponse.from(orders.adminHistory(status, page)
+                .map(row -> new AdminPayment(row.order().userId(), row.order().view(), row.driverName(),
+                        row.driverEmail(), row.confirmationEmailStatus(), row.confirmationEmailSentAt())));
     }
 
-    public record AdminPayment(UUID userId, PaymentResponse payment) {}
+    public record AdminPayment(UUID userId, PaymentResponse payment, String driverName, String driverEmail,
+            PaymentResponse.ConfirmationEmailStatus confirmationEmailStatus, Instant confirmationEmailSentAt) {}
 
     public PaymentResponse reconcile(String email, UUID id) {
         var order = owned(email, id);

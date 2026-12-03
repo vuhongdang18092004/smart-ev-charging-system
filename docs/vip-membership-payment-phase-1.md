@@ -165,7 +165,7 @@ Webhook và API đối soát đi qua cùng bước fulfillment. Khi ghi trạng 
 - Mẫu HTML tiếng Việt dùng CSS inline, bố cục bảng và nhận diện ChargeOps. Biến động được escape HTML. Tiền VNĐ là giá snapshot trên đơn, thời gian dùng múi giờ `Asia/Ho_Chi_Minh`. [Mẫu email](/D:/smart-ev-charging-system/backend/src/main/resources/text/vip-payment-confirmation.html)
 - Khóa hàng và `fulfilled_at` ngăn webhook lặp hoặc đồng thời phát thêm sự kiện. Các đơn chưa hoàn thành, giao dịch sai chữ ký, giao dịch cần đối soát và transaction rollback không kích hoạt gửi thư.
 - Luồng mới dùng cùng cấu hình `spring.mail` với OTP.
-- Chưa thêm cột hoặc bảng email. Tình trạng gửi, bỏ qua hoặc thất bại được ghi log theo UUID của đơn và loại lỗi. Nếu tiến trình dừng trước khi gửi, tác vụ có thể bị mất. Nếu SMTP trả kết quả không xác định, Backend ghi lỗi và không tự gửi lại. Email chưa có bảo đảm giao đúng một lần.
+- Trước V20, kết quả gửi chỉ có trong log theo UUID của đơn và loại lỗi. Xem phần V20 bên dưới để biết trạng thái lưu trong database và các giới hạn khi tiến trình dừng trước khi gửi.
 - File bổ sung gồm `VipPaymentConfirmation.java` và mẫu `vip-payment-confirmation.html`. Thay đổi liên quan nằm ở `PaymentService.java`, `PaymentOrderRepository.java`, `messages.properties` và `MembershipPaymentIntegrationTests.java`.
 
 **Kiểm thử bổ sung.** `mvnw.cmd -B verify` chạy thành công trên PostgreSQL 18 tạm với 50 test, 0 thất bại. Mock SMTP xác nhận đúng người nhận, đúng giá snapshot, escape tên DRIVER, không gửi khi rollback hoặc webhook sai chữ ký, không gửi trùng khi webhook đồng thời và giữ nguyên PAID cùng quota khi SMTP lỗi. Đối soát cũng kích hoạt gửi thư. Các test OTP hiện có tiếp tục đạt. Chưa gửi email thật.
@@ -176,3 +176,14 @@ Webhook và API đối soát đi qua cùng bước fulfillment. Khi ghi trạng 
 - Nếu PayOS đã tạo link nhưng Backend mất phản hồi tạo, API kiểm tra trạng thái có thể phục hồi link ID và trạng thái. PayOS GET không trả dữ liệu QR/checkout như API Create. Đơn còn thiếu QR có thể được hủy nếu PayOS xác nhận và sau đó tạo đơn mới. Đơn thực sự đã trả tiền vẫn đi qua đối soát.
 - `REVIEW_REQUIRED` phục vụ đối soát thủ công. Backend chưa có API thao tác duyệt/hoàn tiền, tự động gia hạn, thanh toán trong app hoặc giao diện quản trị.
 - V19 cần được áp dụng trước khi bật luồng đăng ký và gợi ý ở môi trường chạy thật. Dự án tắt Flyway mặc định. Xác minh Flyway history và sao lưu database trước triển khai.
+
+## Hoàn thiện dữ liệu giao dịch và email (V20)
+
+`V20__payment_bank_and_confirmation_status.sql` mở rộng `payment_orders` với `bank_bin` (VARCHAR 20), `account_number` (VARCHAR 50), `account_name` (VARCHAR 255), `confirmation_email_status` (VARCHAR 20) và `confirmation_email_sent_at` (TIMESTAMPTZ). Các bản ghi cũ có giá trị null ở các trường mới. Đơn mới mặc định `NOT_REQUESTED`. Ràng buộc kiểm tra tập trạng thái và chỉ yêu cầu thời gian gửi khi trạng thái là `SENT`.
+
+- API thanh toán thêm `bank_bin`, `account_number`, `account_name` từ phản hồi tạo link của PayOS Java SDK 2.0.1. QR, checkout URL, ID link, số tiền và nội dung chuyển khoản giữ nguyên.
+- `GET /api/admin/payments` giữ `user_id` và `payment`, thêm `driver_name`, `driver_email`, `confirmation_email_status`, `confirmation_email_sent_at`. Truy vấn trang dùng LEFT JOIN và một truy vấn đếm riêng. Thông tin nhận diện của tài khoản đã xóa trả null. Chỉ ADMIN truy cập endpoint.
+- Cấp VIP ghi `PENDING` trong cùng transaction. Sau commit, tác vụ email ghi `SENT`, `FAILED` hoặc `SKIPPED` trong transaction độc lập. `SENT` xác nhận thao tác SMTP hoàn tất. Webhook trùng vẫn được chặn ở bước cấp quyền dưới khóa của đơn. Nếu tiến trình dừng sau commit hoặc không ghi được kết quả cuối, đơn có thể còn `PENDING`. Giai đoạn này chưa có retry hay gửi lại.
+- Flyway chạy thông qua Spring Boot trên PostgreSQL 18.4 tạm. Migrate đến V19, thêm đơn mẫu có dữ liệu, rồi migrate V20. Hash toàn bộ cột cũ của đơn mẫu khớp trước và sau, năm cột mới của đơn mẫu đều null. V19 và V20 đều có trạng thái thành công trong Flyway history.
+- `mvnw.cmd -B verify` đạt 52 test trên database sạch, gồm phân quyền và JSON thực tế của API ADMIN, thông tin Driver và tài khoản đã xóa, thông tin ngân hàng, đơn cũ, SMTP thành công/thất bại, đối soát và chống cấp VIP/gửi email trùng. Sử dụng PayOS và SMTP giả lập.
+- Database chính chưa được nâng cấp trong phiên kiểm thử. Khi triển khai, dùng quy trình sao lưu hiện có và khởi động Backend với Flyway bật để áp dụng V20 trước khi phục vụ API mới.

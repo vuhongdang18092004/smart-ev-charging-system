@@ -3,6 +3,7 @@ package com.smart.evcharging.backend.repository;
 import static com.smart.evcharging.backend.repository.DriverMembershipRepository.timestamp;
 
 import com.smart.evcharging.backend.dto.response.PaymentResponse;
+import com.smart.evcharging.backend.dto.response.PaymentResponse.ConfirmationEmailStatus;
 import com.smart.evcharging.backend.dto.response.PaymentResponse.Status;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -16,6 +17,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 @RequiredArgsConstructor
@@ -23,6 +26,9 @@ public class PaymentOrderRepository {
     private final JdbcClient jdbc;
 
     public record Order(UUID userId, String linkId, PaymentResponse view) {}
+
+    public record AdminOrder(Order order, String driverName, String driverEmail,
+            ConfirmationEmailStatus confirmationEmailStatus, Instant confirmationEmailSentAt) {}
 
     public record Confirmation(String email, String driverName, long orderCode, long amountVnd,
             Instant paidAt, Instant fulfilledAt) {}
@@ -105,22 +111,54 @@ public class PaymentOrderRepository {
                 """).param("id", id).update() == 1;
     }
 
-    public void link(UUID id, String linkId, String qr, String url) {
+    public void link(UUID id, String linkId, String qr, String url, String bin, String number, String name) {
         jdbc.sql("""
                 UPDATE payment_orders SET payment_link_id=:link, qr_code=:qr, checkout_url=:url,
-                    status='PENDING', updated_at=now()
+                    bank_bin=:bin, account_number=:number, account_name=:name, status='PENDING', updated_at=now()
                 WHERE id=:id AND status IN ('CREATING','PENDING')
                     AND (payment_link_id IS NULL OR payment_link_id=:link)
-                """).param("id", id).param("link", linkId).param("qr", qr).param("url", url).update();
+                """).param("id", id).param("link", linkId).param("qr", qr).param("url", url)
+                .param("bin", bin).param("number", number).param("name", name).update();
     }
 
     public void result(UUID id, Status status, String linkId, String reference, Instant paid, Instant fulfilled) {
         jdbc.sql("""
                 UPDATE payment_orders SET status=:status, payment_link_id=coalesce(payment_link_id,:link),
                     transaction_reference=coalesce(:ref,transaction_reference), paid_at=coalesce(:paid,paid_at),
+                    confirmation_email_status=CASE WHEN :requestEmail THEN 'PENDING' ELSE confirmation_email_status END,
                     fulfilled_at=:fulfilled, updated_at=now() WHERE id=:id
                 """).param("id", id).param("status", status.name()).param("link", linkId)
-                .param("ref", reference).param("paid", timestamp(paid)).param("fulfilled", timestamp(fulfilled)).update();
+                .param("ref", reference).param("paid", timestamp(paid)).param("fulfilled", timestamp(fulfilled))
+                .param("requestEmail", fulfilled != null).update();
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void finishConfirmation(UUID id, ConfirmationEmailStatus status) {
+        jdbc.sql("""
+                UPDATE payment_orders SET confirmation_email_status=:status,
+                    confirmation_email_sent_at=CASE WHEN :sent THEN now() END, updated_at=now()
+                WHERE id=:id AND confirmation_email_status='PENDING'
+                """).param("id", id).param("status", status.name())
+                .param("sent", status == ConfirmationEmailStatus.SENT).update();
+    }
+
+    public PageImpl<AdminOrder> adminHistory(Status status, Pageable pageable) {
+        Pageable bounded = PageRequest.of(pageable.getPageNumber(), Math.min(pageable.getPageSize(), 100));
+        String filter = status == null ? "" : " WHERE p.status=:status";
+        var rows = bind(jdbc.sql("""
+                SELECT p.*, u.name AS driver_name, u.email AS driver_email
+                FROM payment_orders p LEFT JOIN users u ON u.id=p.user_id AND u.deleted_at IS NULL
+                """ + filter + " ORDER BY p.created_at DESC,p.id LIMIT :limit OFFSET :offset"), null, status)
+                .param("limit", bounded.getPageSize()).param("offset", bounded.getOffset())
+                .query((rs, row) -> {
+                    String emailStatus = rs.getString("confirmation_email_status");
+                    return new AdminOrder(map(rs, row), rs.getString("driver_name"), rs.getString("driver_email"),
+                            emailStatus == null ? null : ConfirmationEmailStatus.valueOf(emailStatus),
+                            instant(rs, "confirmation_email_sent_at"));
+                }).list();
+        long total = bind(jdbc.sql("SELECT count(*) FROM payment_orders p" + filter), null, status)
+                .query(Long.class).single();
+        return new PageImpl<>(rows, bounded, total);
     }
 
     public PageImpl<Order> history(UUID user, Status status, Pageable pageable) {
@@ -146,7 +184,8 @@ public class PaymentOrderRepository {
                 new PaymentResponse(rs.getObject("id", UUID.class), rs.getLong("order_code"), rs.getLong("amount_vnd"),
                         rs.getString("description"), Status.valueOf(rs.getString("status")), rs.getString("qr_code"),
                         rs.getString("checkout_url"), instant(rs, "expires_at"), instant(rs, "paid_at"),
-                        instant(rs, "fulfilled_at"), instant(rs, "created_at")));
+                        instant(rs, "fulfilled_at"), instant(rs, "created_at"), rs.getString("bank_bin"),
+                        rs.getString("account_number"), rs.getString("account_name")));
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {

@@ -30,6 +30,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import vn.payos.model.v2.paymentRequests.*;
 import vn.payos.model.webhooks.WebhookData;
@@ -134,6 +135,9 @@ class MembershipPaymentIntegrationTests {
                 .format(originalPrice) + " VNĐ"));
         assertTrue(body.contains("&lt;Test&gt;"));
         verify(mail, after(200).times(1)).send(any(MimeMessage.class));
+        awaitEmailStatus(order.paymentId(), "SENT");
+        assertTrue(jdbc.sql("SELECT confirmation_email_sent_at IS NOT NULL FROM payment_orders WHERE id=:id")
+                .param("id", order.paymentId()).query(Boolean.class).single());
         assertThrows(CustomBusinessException.class, () -> payments.create(driver.email()));
     }
 
@@ -196,7 +200,7 @@ class MembershipPaymentIntegrationTests {
     }
 
     @Test
-    void reconciliationSendsOnceAndSmtpFailureDoesNotUndoVip() {
+    void reconciliationSendsOnceAndSmtpFailureDoesNotUndoVip() throws InterruptedException {
         var driver = driver();
         var order = create(driver);
         mockPaid(order, order.amountVnd());
@@ -206,10 +210,53 @@ class MembershipPaymentIntegrationTests {
 
         assertEquals(Status.PAID, payments.reconcile(driver.email(), order.paymentId()).status());
         verify(mail, timeout(3000)).send(any(MimeMessage.class));
+        awaitEmailStatus(order.paymentId(), "FAILED");
         assertEquals(30, memberships.current(driver.email()).vipRemaining());
         assertEquals(Status.PAID, payments.get(driver.email(), order.paymentId()).status());
         payments.webhook("verified");
         verify(mail, after(200).times(1)).send(any(MimeMessage.class));
+    }
+
+    @Test
+    void adminProjectionIncludesDriverAndHistoricalOrdersStayReadable() {
+        var driver = driver();
+        var order = create(driver);
+        assertEquals("fixture", order.bankBin());
+        assertEquals("fixture", order.accountNumber());
+        assertEquals("fixture", order.accountName());
+        var row = payments.list(Status.PENDING, PageRequest.of(0, 100)).content().stream()
+                .filter(value -> value.payment().paymentId().equals(order.paymentId())).findFirst().orElseThrow();
+        assertEquals(driver.id(), row.userId());
+        assertEquals(driver.email(), row.driverEmail());
+        assertEquals("<Test>", row.driverName());
+        assertEquals("NOT_REQUESTED", row.confirmationEmailStatus().name());
+        jdbc.sql("""
+                UPDATE payment_orders SET bank_bin=NULL, account_number=NULL, account_name=NULL,
+                    confirmation_email_status=NULL WHERE id=:id
+                """).param("id", order.paymentId()).update();
+        var legacy = payments.get(driver.email(), order.paymentId());
+        assertNull(legacy.accountNumber());
+        assertEquals(order.qrCode(), legacy.qrCode());
+        assertEquals(order.checkoutUrl(), legacy.checkoutUrl());
+        jdbc.sql("UPDATE users SET deleted_at=now() WHERE id=:id").param("id", driver.id()).update();
+        var deleted = payments.list(Status.PENDING, PageRequest.of(0, 100)).content().stream()
+                .filter(value -> value.payment().paymentId().equals(order.paymentId())).findFirst().orElseThrow();
+        assertEquals(driver.id(), deleted.userId());
+        assertNull(deleted.driverName());
+        assertNull(deleted.driverEmail());
+        assertNull(deleted.confirmationEmailStatus());
+    }
+
+    private void awaitEmailStatus(UUID id, String expected) throws InterruptedException {
+        String last = null;
+        long until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < until) {
+            last = jdbc.sql("SELECT confirmation_email_status FROM payment_orders WHERE id=:id")
+                    .param("id", id).query(String.class).single();
+            if (expected.equals(last)) return;
+            Thread.sleep(30);
+        }
+        assertEquals(expected, last);
     }
 
     @Test

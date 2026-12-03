@@ -15,7 +15,7 @@ const blogPost = `blog-posts/${uuid}`;
 const station = `stations/${uuid}`;
 const knownRoutes: Record<string, RegExp> = {
   GET: new RegExp(
-    `^(?:brands|connector-types|operators(?:/${uuid}/allowed-brands)?|stations|${station}(?:/(?:reviews|reports))?|reviews/${uuid}|station-reports/${uuid}|vehicles-infor(?:/${uuid})?|blog-posts|${blogPost})$`,
+    `^(?:brands|connector-types|operators(?:/${uuid}/allowed-brands)?|stations|${station}(?:/(?:reviews|reports))?|reviews/${uuid}|station-reports/${uuid}|vehicles-infor(?:/${uuid})?|blog-posts|${blogPost}|admin/(?:membership/config|payments))$`,
     "i",
   ),
   POST: new RegExp(
@@ -26,6 +26,7 @@ const knownRoutes: Record<string, RegExp> = {
     `^(?:(?:brands|connector-types|operators|stations|connectors|reviews|vehicles-infor)/${uuid}|operators/${uuid}/allowed-brands|${blogPost})$`,
     "i",
   ),
+  PATCH: /^admin\/membership\/config$/,
   DELETE: new RegExp(
     `^(?:(?:brands|stations|connectors|reviews|vehicles-infor)/${uuid}|${station}/images/${uuid}|${blogPost})$`,
     "i",
@@ -40,6 +41,7 @@ async function proxy(
   if (method !== "GET" && !allowedOrigin(request))
     return failure(403, "error.invalid-origin");
   const path = (await params).path.join("/");
+  const vipAdminRoute = /^admin\/(?:membership\/config|payments)$/i.test(path);
   if (!knownRoutes[method]?.test(path)) return failure(404, "error.not-found");
 
   const { access } = await webCookies();
@@ -51,11 +53,13 @@ async function proxy(
         ? failure(identity.status, "error.invalid-session")
         : failure(502, "error.auth-unavailable");
     }
+    if (vipAdminRoute && identity.user.role !== "admin")
+      return failure(403, "error.forbidden");
     const init: RequestInit = {
       method,
       headers: { Authorization: `Bearer ${access}` },
     };
-    if (method === "POST" || method === "PUT") {
+    if (method === "POST" || method === "PUT" || method === "PATCH") {
       if (
         !request.headers
           .get("content-type")
@@ -82,4 +86,4 @@ async function proxy(
   }
 }
 
-export { proxy as GET, proxy as POST, proxy as PUT, proxy as DELETE };
+export { proxy as GET, proxy as POST, proxy as PUT, proxy as DELETE, proxy as PATCH };
