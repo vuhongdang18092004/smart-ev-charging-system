@@ -7,5 +7,7 @@ import java.util.UUID;
 
 public interface StationSuggestionService {
     StationSuggestionResponse suggest(UUID tripId, String email, Integer topK, Locale locale);
+    StationSuggestionResponse computeForDriver(String email, Trip trip, Integer requested, Locale locale);
+
     StationSuggestionResponse compute(Trip input, Integer topK, Locale locale);
 }

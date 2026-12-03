@@ -1,18 +1,12 @@
 package com.smart.evcharging.backend.common.constants;
 
 public final class ErrorCodes {
-    public static final String AI_NOT_CONFIGURED = "error.ai-not-configured";
-    public static final String AI_ACTIVE = "error.ai-active";
-    public static final String AI_BUSY = "error.ai-busy";
-    public static final String AI_IDEMPOTENCY_CONFLICT = "error.ai-idempotency-conflict";
-    public static final String AI_FORBIDDEN = "error.ai-forbidden";
-    public static final String AI_UPSTREAM_AUTH = "error.ai-upstream-auth";
-    public static final String AI_UPSTREAM_LIMIT = "error.ai-upstream-limit";
-    public static final String AI_UPSTREAM = "error.ai-upstream";
-    public static final String AI_TIMEOUT = "error.ai-timeout";
-    public static final String AI_INTERRUPTED = "error.ai-interrupted";
-    public static final String AI_TOOL_UNAVAILABLE = "error.ai-tool-unavailable";
-    public static final String AI_RESPONSE_BLOCKED = "error.ai-response-blocked";
+    public static final String SUGGESTION_QUOTA_EXHAUSTED = "error.suggestion-quota-exhausted";
+    public static final String VIP_ACTIVE = "error.membership-vip-already-active";
+    public static final String PAYMENT_STATE = "error.payment-invalid-status";
+    public static final String PAYMENT_NOT_CONFIGURED = "error.payment-not-configured";
+    public static final String PAYMENT_UNAVAILABLE = "error.payment-provider-unavailable";
+    public static final String PAYMENT_WEBHOOK_INVALID = "error.payment-webhook-invalid";
 
     public static final String INVALID_SEARCH_RADIUS = "error.invalid-search-radius";
     public static final String TRIP_PREVIEW_NOT_FOUND = "error.trip-preview-not-found";

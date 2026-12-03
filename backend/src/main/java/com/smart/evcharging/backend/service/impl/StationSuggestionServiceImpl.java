@@ -10,6 +10,7 @@ import com.smart.evcharging.backend.dto.response.StationSuggestionResponse;
 import com.smart.evcharging.backend.dto.response.StationSuggestionResponse.*;
 import com.smart.evcharging.backend.repository.StationSuggestionRepository;
 import com.smart.evcharging.backend.service.StationSuggestionService;
+import com.smart.evcharging.backend.service.MembershipService;
 import com.smart.evcharging.backend.service.suggestion.*;
 import com.smart.evcharging.backend.service.suggestion.FeasibilityChecker.Charging;
 import com.smart.evcharging.backend.service.suggestion.FeasibilityChecker.Soc;
@@ -35,16 +36,26 @@ public class StationSuggestionServiceImpl implements StationSuggestionService {
     private final StationSuggestionProperties settings;
     private final ObjectMapper json;
     private final MessageSource messages;
+    private final MembershipService memberships;
 
     @Override
     public StationSuggestionResponse suggest(UUID tripId, String email, Integer requested, Locale locale) {
         Trip trip = repository.ownedTrip(tripId, email)
                 .orElseThrow(() -> new CustomBusinessException(ErrorCodes.NOT_FOUND, HttpStatus.NOT_FOUND));
-        return compute(trip, requested, locale).withTripId(tripId);
+        return computeForDriver(email, trip, requested, locale).withTripId(tripId);
     }
 
     @Override
     public StationSuggestionResponse compute(Trip trip, Integer requested, Locale locale) {
+        return compute(trip, requested, locale, null);
+    }
+
+    @Override
+    public StationSuggestionResponse computeForDriver(String email, Trip trip, Integer requested, Locale locale) {
+        return compute(trip, requested, locale, email);
+    }
+
+    private StationSuggestionResponse compute(Trip trip, Integer requested, Locale locale, String email) {
         long started = System.nanoTime();
         int topK = requested == null ? Math.min(settings.defaultTopK(), settings.maxTopK()) : requested;
         if (topK < 1 || topK > settings.maxTopK()) throw bad(ErrorCodes.SUGGESTION_TRIP_INVALID);
@@ -62,6 +73,14 @@ public class StationSuggestionServiceImpl implements StationSuggestionService {
             throw bad(ErrorCodes.SUGGESTION_VEHICLE_INVALID);
         }
         if (!repository.hasConnectorTypes(trip.modelId())) throw bad(ErrorCodes.SUGGESTION_COMPATIBILITY_UNKNOWN);
+        if (email != null) {
+            return memberships.withSuggestionQuota(email, () -> calculate(trip, energy, searchRadius, weights, topK, locale, started));
+        }
+        return calculate(trip, energy, searchRadius, weights, topK, locale, started);
+    }
+
+    private StationSuggestionResponse calculate(Trip trip, Energy energy, double searchRadius, Weights weights,
+            int topK, Locale locale, long started) {
         if (trip.destination() == null) return nearby(trip, energy, searchRadius, weights, topK, locale);
 
         Route route = map.route(trip.origin(), trip.destination());

@@ -2,6 +2,7 @@ package com.smart.evcharging.backend.common.exception;
 
 import com.smart.evcharging.backend.common.constants.ErrorCodes;
 import com.smart.evcharging.backend.dto.response.ApiResponse;
+import com.smart.evcharging.backend.dto.response.MembershipResponse;
 import jakarta.validation.ConstraintViolationException;
 import java.util.Locale;
 import lombok.RequiredArgsConstructor;
@@ -39,6 +40,14 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiResponse<Void>> handleConflict(Locale locale) {
         return response(HttpStatus.CONFLICT, ErrorCodes.CONFLICT, locale);
+    }
+
+    @ExceptionHandler(SuggestionQuotaException.class)
+    public ResponseEntity<ApiResponse<MembershipResponse>> handleQuota(
+            SuggestionQuotaException exception, Locale locale) {
+        var error = body(exception.getCode(), locale);
+        return ResponseEntity.status(exception.getStatus()).contentType(MediaType.APPLICATION_JSON)
+                .body(new ApiResponse<>(false, exception.membership(), error.code(), error.message()));
     }
 
     @ExceptionHandler(CustomBusinessException.class)

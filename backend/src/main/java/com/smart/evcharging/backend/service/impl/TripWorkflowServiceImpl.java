@@ -42,7 +42,7 @@ public class TripWorkflowServiceImpl implements TripWorkflowService {
         var weights = request.weights() == null ? new StationSuggestionRequest.Weights(.4, .3, .3) : request.weights();
         Trip input = stations.fromOwnedVehicle(email, request, json.writeValueAsString(weights))
                 .orElseThrow(() -> new CustomBusinessException(ErrorCodes.NOT_FOUND, HttpStatus.NOT_FOUND));
-        var result = suggestion.compute(input, request.topK(), locale);
+        var result = suggestion.computeForDriver(email, input, request.topK(), locale);
         UUID id = UUID.randomUUID();
         if (input.destination() != null) computations.put(id, email, new Computation(request, input, result));
         return new Suggestion(id, result);

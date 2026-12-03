@@ -243,6 +243,9 @@ class StationSuggestionServiceTest {
     private StationSuggestionServiceImpl service(StationSuggestionProperties properties) {
         var messages = new StaticMessageSource();
         messages.setUseCodeAsDefaultMessage(true);
-        return new StationSuggestionServiceImpl(repository,map,properties,JsonMapper.builder().build(),messages);
+        var memberships = mock(com.smart.evcharging.backend.service.MembershipService.class);
+        when(memberships.withSuggestionQuota(anyString(), any())).thenAnswer(call ->
+                call.<java.util.function.Supplier<?>>getArgument(1).get());
+        return new StationSuggestionServiceImpl(repository,map,properties,JsonMapper.builder().build(),messages, memberships);
     }
 }

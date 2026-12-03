@@ -56,6 +56,10 @@ class AuthIntegrationTests {
 
         AuthSessionResponse login = auth.login(new Login(email, password, "mobile"));
         assertEquals(200, get("/api/auth/me", login.accessToken()));
+        assertEquals(200, get("/api/membership/me", login.accessToken()));
+        assertEquals(30, jdbc.sql("select free_remaining from driver_memberships where user_id=?")
+                .param(login.user().id()).query(Integer.class).single());
+        assertEquals(403, get("/api/admin/membership/config", login.accessToken()));
         assertEquals(403, get("/api/vehicles-infor", login.accessToken()));
         AuthSessionResponse rotated = auth.refresh(new Refresh(login.refreshToken(), "mobile"));
         assertNotEquals(login.refreshToken(), rotated.refreshToken());
@@ -75,6 +79,8 @@ class AuthIntegrationTests {
         auth.reset(new Reset(email, code, "fixture-password-one"));
         AuthSessionResponse session = auth.login(new Login(email, "fixture-password-one", "web"));
         assertEquals("operator", session.user().role());
+        assertEquals(403, request("/api/admin/membership/config", "PATCH", "{\"vip_price_vnd\":10000}", session.accessToken()));
+        assertEquals(403, get("/api/membership/me", session.accessToken()));
         assertBusinessCode("error.invalid-otp", () -> auth.reset(new Reset(email, code, "fixture-password-two")));
         UUID another = jdbc.sql("insert into users(name,email,password_hash,role) values(?,?,?,?) returning id")
                 .params("Other", UUID.randomUUID() + "@example.test", "fixture-only", "operator").query(UUID.class).single();
@@ -134,7 +140,13 @@ class AuthIntegrationTests {
             UUID vehicle = jdbc.sql("insert into " + schema + ".user_vehicles(user_id,vehicle_info_id) values(?,?) returning id")
                     .params(driver, model).query(UUID.class).single();
 
+            jdbc.sql("update " + schema + ".users set created_at=now()-interval '45 days' where id=?")
+                    .param(driver).update();
             org.flywaydb.core.Flyway.configure().dataSource(isolated).schemas(schema).load().migrate();
+            assertEquals(1L, jdbc.sql("select count(*) from " + schema + ".driver_memberships m join "
+                    + schema + ".users u on u.id=m.user_id where m.user_id=? and m.free_remaining=30 "
+                    + "and m.vip_remaining=0 and m.next_reset_at=u.created_at+interval '1440 hours'")
+                    .param(driver).query(Long.class).single());
             assertEquals(6L, jdbc.sql("select count(*) from pg_tables where schemaname=? "
                     + "and tablename in ('vehicle_connector_types', 'trips', 'route_plans', 'route_stops', "
                     + "'ai_conversations', 'ai_messages')")
@@ -330,6 +342,12 @@ class AuthIntegrationTests {
         assertEquals(404, request(url,"POST",body,other.accessToken()));
         assertEquals(400, request(url,"POST",body.replace("0.95","1.1"),token));
         assertEquals(502, request(url,"POST",body.replace("108","109"),token));
+        assertEquals(30, jdbc.sql("select free_remaining from driver_memberships where user_id=?")
+                .param(driver.user().id()).query(Integer.class).single());
+        jdbc.sql("update driver_memberships set free_remaining=0 where user_id=?").param(driver.user().id()).update();
+        assertEquals(429, request(url, "POST", body, token));
+        verify(vietMap, never()).route(origin, destination);
+        jdbc.sql("update driver_memberships set free_remaining=30 where user_id=?").param(driver.user().id()).update();
         var nearby = postData(url,body.replace("{\"latitude\":10,\"longitude\":108}","null"),token,200);
         assertEquals("NEARBY",nearby.path("result").path("mode").asText());
         var direct = postData(url,body,token,200);
@@ -544,6 +562,9 @@ class AuthIntegrationTests {
     @Test
     void blogWorkflowEnforcesOwnershipAndPublishedVisibility() throws Exception {
         String admin = fixtureSession("admin").accessToken();
+        assertEquals(400, request("/api/admin/membership/config", "PATCH", "{\"vip_price_vnd\":10000.5}", admin));
+        assertEquals(200, request("/api/admin/membership/config", "PATCH", "{\"vip_price_vnd\":10000}", admin));
+        assertEquals(200, get("/api/admin/payments", admin));
         AuthSessionResponse author = fixtureSession("operator");
         AuthSessionResponse other = fixtureSession("operator");
         String operator = author.accessToken();

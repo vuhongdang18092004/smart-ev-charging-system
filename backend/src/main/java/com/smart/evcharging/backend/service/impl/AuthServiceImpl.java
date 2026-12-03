@@ -11,6 +11,7 @@ import com.smart.evcharging.backend.repository.OperatorProfileRepository;
 import com.smart.evcharging.backend.repository.AuthSessionRepository;
 import com.smart.evcharging.backend.repository.UserAccountRepository;
 import com.smart.evcharging.backend.service.AuthService;
+import com.smart.evcharging.backend.service.MembershipService;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.time.Instant;
@@ -35,6 +36,7 @@ public class AuthServiceImpl implements AuthService {
     private final UserAccountRepository users;
     private final AuthSessionRepository sessions;
     private final OperatorProfileRepository profiles;
+    private final MembershipService memberships;
     private final AuthProperties settings;
     private final AuthTokenCodec codec;
     private final JavaMailSender mail;
@@ -46,10 +48,11 @@ public class AuthServiceImpl implements AuthService {
 
     public AuthServiceImpl(UserAccountRepository users, AuthSessionRepository sessions, AuthProperties settings,
             AuthTokenCodec codec, JavaMailSender mail, MessageSource messages, Environment environment,
-            OperatorProfileRepository profiles) {
+            OperatorProfileRepository profiles, MembershipService memberships) {
         this.users = users;
         this.sessions = sessions;
         this.profiles = profiles;
+        this.memberships = memberships;
         this.settings = settings;
         this.codec = codec;
         this.mail = mail;
@@ -66,6 +69,7 @@ public class AuthServiceImpl implements AuthService {
             return;
         }
         UserAccount user = newAccount(request.name(), email, "driver", hashPassword(request.password()));
+        memberships.initialize(user.getId(), user.getCreatedAt());
         sendOtp(user, VERIFY);
     }
 
