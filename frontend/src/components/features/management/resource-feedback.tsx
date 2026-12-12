@@ -10,18 +10,20 @@ export function ResourceFeedback({
 }: ResourceFeedbackProps) {
   if (loading)
     return (
-      <p role="status" className="py-5 text-sm text-slate-600">
+      <p role="status" className="py-5 text-sm text-muted">
         {COPY.loading}
       </p>
     );
   if (!error) return null;
 
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-lg bg-red-50 p-3">
-      <p role="alert" className="text-sm text-red-800">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/30 bg-danger-soft p-3.5">
+      <p role="alert" className="text-sm text-danger-ink">
         {errorMessage(error)}
       </p>
-      <BaseButton onClick={refresh}>{COPY.retry}</BaseButton>
+      <BaseButton size="sm" variant="secondary" onClick={refresh}>
+        {COPY.retry}
+      </BaseButton>
     </div>
   );
 }

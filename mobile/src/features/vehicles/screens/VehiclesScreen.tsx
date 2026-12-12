@@ -1,17 +1,21 @@
 import { VehicleSpecifications } from '../components/VehicleSpecifications';
 import { useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
+import { Colors } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { BaseInput } from '@/src/components/base/BaseInput';
 import { BaseButton } from '@/src/components/base/BaseButton';
 import { DriverCard } from '@/src/components/layout/DriverScreen';
 import { KeyboardAwareScreen } from '@/src/components/layout/KeyboardAwareScreen';
+import { radius, spacing, typography } from '@/src/constants/theme';
 import { VEHICLE_COPY as copy, VEHICLE_NAME_MAX_LENGTH } from '../constants';
 import { useAuth } from '@/src/providers/AuthProvider';
 import { useVehicleStore } from '@/src/store/vehicleStore';
 import { useVehicles } from '../hooks/useVehicles';
 
 export function VehiclesScreen() {
+  const colors = Colors[useColorScheme()];
   const { state } = useAuth();
   const driverId = state.status === 'authenticated' ? state.user.id : undefined;
   const selection = useVehicleStore((value) => value.selection);
@@ -71,18 +75,30 @@ export function VehiclesScreen() {
         {!data.vehicles.length && <ThemedText>{copy.empty}</ThemedText>}
         {data.vehicles.map((vehicle) => {
           const option = options.find((item) => item.id === vehicle.vehicle_info_id) ?? vehicle.vehicle_option;
-          return <DriverCard key={vehicle.id}>
-            <ThemedText type="subtitle">{vehicle.name}</ThemedText>
-            <ThemedText>
-              {option ? `${option.brand_name} ${option.model}` : copy.unavailable}
-            </ThemedText>
-            {driverId && (selection?.driverId === driverId && selection.vehicleId === vehicle.id
-              ? <ThemedText type="defaultSemiBold">Xe đang sử dụng</ThemedText>
-              : <BaseButton label="Chọn xe này" icon="swap-horizontal" disabled={busy} secondary
-                  onPress={() => select(driverId, vehicle.id)} />)}
-            <BaseButton label={copy.detail} disabled={busy} secondary onPress={() => setDetailId(vehicle.id)} />
-            <BaseButton label={copy.edit} disabled={busy} secondary
-              onPress={() => setForm({ id: vehicle.id, brand: option?.brand_id ?? '', option: option?.id ?? '', name: vehicle.name })} />
+          const active = Boolean(driverId && selection?.driverId === driverId && selection.vehicleId === vehicle.id);
+          return <DriverCard key={vehicle.id} tone={active ? 'success' : 'surface'}>
+            <View style={styles.vehicleTop}>
+              <View style={styles.grow}>
+                <ThemedText type="subtitle">{vehicle.name}</ThemedText>
+                <ThemedText style={{ color: colors.icon }}>
+                  {option ? `${option.brand_name} ${option.model}` : copy.unavailable}
+                </ThemedText>
+              </View>
+              {active && (
+                <View style={[styles.activeBadge, { backgroundColor: colors.tint }]}>
+                  <ThemedText style={[styles.activeText, { color: colors.onTint }]}>Đang sử dụng</ThemedText>
+                </View>
+              )}
+            </View>
+            {driverId && !active && (
+              <BaseButton label="Chọn xe này" icon="swap-horizontal" disabled={busy} secondary
+                onPress={() => select(driverId, vehicle.id)} />
+            )}
+            <View style={styles.actionRow}>
+              <BaseButton label={copy.detail} style={styles.grow} disabled={busy} secondary onPress={() => setDetailId(vehicle.id)} />
+              <BaseButton label={copy.edit} style={styles.grow} disabled={busy} secondary
+                onPress={() => setForm({ id: vehicle.id, brand: option?.brand_id ?? '', option: option?.id ?? '', name: vehicle.name })} />
+            </View>
             <BaseButton label={copy.remove} icon="trash-outline" disabled={busy} destructive onPress={() => remove(vehicle.id)} />
           </DriverCard>;
         })}
@@ -123,3 +139,11 @@ export function VehiclesScreen() {
     </KeyboardAwareScreen>
   );
 }
+
+const styles = StyleSheet.create({
+  vehicleTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: spacing.sm },
+  grow: { flex: 1 },
+  activeBadge: { borderRadius: radius.pill, paddingHorizontal: spacing.md, paddingVertical: spacing.xs },
+  activeText: { fontSize: typography.caption, fontFamily: 'Inter_700Bold' },
+  actionRow: { flexDirection: 'row', gap: spacing.sm },
+});

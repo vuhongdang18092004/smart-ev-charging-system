@@ -20,7 +20,7 @@ export function StationImageGallery({ images }: StationImageGalleryProps) {
                 {(image.is_primary || image.caption) && (
                   <figcaption className="flex flex-wrap items-center gap-2 break-all text-sm">
                     {image.is_primary && (
-                      <span className="rounded-full bg-workspace px-2 py-0.5 font-medium text-brand">
+                      <span className="rounded-full bg-brand-soft px-2.5 py-0.5 font-medium text-brand-ink">
                         {STATION_MEDIA_COPY.primary}
                       </span>
                     )}
@@ -32,7 +32,7 @@ export function StationImageGallery({ images }: StationImageGalleryProps) {
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-slate-600">{STATION_MEDIA_COPY.noImages}</p>
+        <p className="text-sm text-muted">{STATION_MEDIA_COPY.noImages}</p>
       )}
     </section>
   );

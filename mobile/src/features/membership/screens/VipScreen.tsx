@@ -1,3 +1,4 @@
+import { formatVnd } from "@/src/lib/formatVnd";
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
@@ -5,7 +6,7 @@ import { ThemedText } from '@/components/themed-text';
 import { BaseButton } from '@/src/components/base/BaseButton';
 import { DriverResults } from '@/src/components/base/DriverResults';
 import { DriverCard, DriverScreen } from '@/src/components/layout/DriverScreen';
-import { QUERY, money } from '../constants';
+import { QUERY } from '../constants';
 import { useMembership, useVipPlan } from '../hooks';
 import { membershipService, paymentError } from '../service';
 
@@ -38,10 +39,10 @@ export function VipScreen() {
     finally { active.current = false; setBusy(false); }
   }
 
-  return <DriverScreen title="ChargeOps VIP">
+  return <DriverScreen title="ChargeOps VIP" insetTop={false}>
     {!member.data || !plan.data ? <DriverResults status={member.isError || plan.isError ? 'error' : 'loading'}
       retry={() => { void member.refetch(); void plan.refetch(); }} /> : <DriverCard>
-      <ThemedText type="subtitle">{money.format(plan.data.price_vnd)}</ThemedText>
+      <ThemedText type="subtitle">{formatVnd(plan.data.price_vnd)}</ThemedText>
       <ThemedText>Cộng thêm {plan.data.bonus_quota} lượt gợi ý, hiệu lực {plan.data.duration_days} ngày.</ThemedText>
       <ThemedText>Giữ nguyên lượt miễn phí. Gói VIP không tự động gia hạn.</ThemedText>
       <ThemedText>Hiện còn {member.data.total_remaining} lượt gợi ý.</ThemedText>

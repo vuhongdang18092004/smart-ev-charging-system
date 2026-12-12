@@ -13,6 +13,7 @@ export interface Station {
   avg_rating: number;
   rating_count: number;
   price_per_kwh: number | null;
+  max_power_kw?: number | null;
   phone: string | null;
   images: StationImage[];
 }

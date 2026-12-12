@@ -3,27 +3,23 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { z } from 'zod';
+import { useQueryClient } from '@tanstack/react-query';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { ThemedText } from '@/components/themed-text';
 import { DriverResults } from '@/src/components/base/DriverResults';
 import { radius, sizing, spacing } from '@/src/constants/theme';
+import { formatStationPrice } from '@/src/features/stations/utils/stationPrice';
 import { DiscoverySheet } from '../components/DiscoverySheet';
-import { distanceKm, useViewportStations } from '../hooks/useViewportStations';
-
-const scopeSchema = z.object({
-  region: z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180),
-    latitudeDelta: z.number().positive(), longitudeDelta: z.number().positive() }),
-  filters: z.object({ open: z.boolean(), maintenance: z.boolean(), always: z.boolean() }),
-});
+import { scopeSchema, useViewportStations, type DiscoveryScope } from '../hooks/useViewportStations';
+import { sortStations, type StationSort } from '../utils/discoveryList';
 const options = [
   { id: 'distance', label: 'Khoảng cách gần nhất' },
   { id: 'price', label: 'Giá sạc rẻ nhất' },
   { id: 'power', label: 'Công suất sạc cao nhất' },
 ] as const;
-type Sort = (typeof options)[number]['id'];
 const number = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
+const sortKey = ['station-discovery-sort'] as const;
 
 export function StationDiscoveryListScreen() {
   const { scope, location } = useLocalSearchParams<{ scope?: string; location?: string }>();
@@ -43,21 +39,15 @@ export function StationDiscoveryListScreen() {
   </SafeAreaView>;
 }
 
-function StationList({ scope, position }: { scope: z.infer<typeof scopeSchema>; position?: [number, number] }) {
+function StationList({ scope, position }: { scope: DiscoveryScope; position?: [number, number] }) {
   const router = useRouter();
   const colors = Colors[useColorScheme()];
   const query = useViewportStations(scope);
-  const [sort, setSort] = useState<Sort>('distance');
-  const [draft, setDraft] = useState<Sort>('distance');
+  const cache = useQueryClient();
+  const [sort, setSort] = useState<StationSort>(() => cache.getQueryData<StationSort>(sortKey) ?? 'distance');
+  const [draft, setDraft] = useState<StationSort>(sort);
   const [show, setShow] = useState(false);
-  const rows = useMemo(() => (query.data?.stations ?? []).map((station) => ({
-    station,
-    distance: position ? distanceKm(position[1], position[0], station.lat, station.lng) : undefined,
-  })).sort((a, b) => {
-    const delta = sort === 'distance' && position ? (a.distance ?? Infinity) - (b.distance ?? Infinity)
-      : sort === 'price' ? (a.station.price_per_kwh ?? Infinity) - (b.station.price_per_kwh ?? Infinity) : 0;
-    return delta || a.station.name.localeCompare(b.station.name, 'vi') || a.station.id.localeCompare(b.station.id);
-  }), [query.data, position, sort]);
+  const rows = useMemo(() => sortStations(query.visible, sort, position), [query.visible, position, sort]);
 
   return <>
     <View style={[styles.header, { borderBottomColor: colors.outline }]}>
@@ -69,17 +59,20 @@ function StationList({ scope, position }: { scope: z.infer<typeof scopeSchema>; 
     </View>
     <View style={styles.panel}>
       <ThemedText>Hiển thị các trạm sạc trong vùng bản đồ bạn đang xem.</ThemedText>
-      {query.isSuccess && !query.tooWide && <ThemedText type="defaultSemiBold">Tổng cộng {rows.length} trạm</ThemedText>}
+      {query.ready && query.isSuccess && <ThemedText type="defaultSemiBold">Tổng cộng {rows.length} trạm</ThemedText>}
+      {query.isError && query.hasLoaded && <Pressable accessibilityRole="button" onPress={() => void query.refetch()}>
+        <ThemedText>Chưa tải được vùng mới. Thử lại</ThemedText>
+      </Pressable>}
       {sort === 'distance' && !position && <ThemedText>Chưa có vị trí hiện tại. Danh sách đang xếp theo tên.</ThemedText>}
     </View>
     {query.tooWide ? <View style={styles.panel}><ThemedText>Quay lại và phóng to bản đồ để tải đầy đủ trạm trong vùng.</ThemedText></View>
-      : query.isError ? <View style={styles.panel}><DriverResults status="error" retry={() => void query.refetch()} /></View>
-      : query.isPending ? <View style={styles.panel} accessibilityLabel="Đang tải trạm">
+      : query.isError && !query.hasLoaded ? <View style={styles.panel}><DriverResults status="error" retry={() => void query.refetch()} /></View>
+      : (!query.ready || !query.isSuccess) && !rows.length && !query.isError ? <View style={styles.panel} accessibilityLabel="Đang tải trạm">
         {[0, 1, 2].map((key) => <View key={key} style={[styles.skeleton, { backgroundColor: colors.subtle }]} />)}
       </View> : <FlatList data={rows} keyExtractor={({ station }) => station.id}
         ItemSeparatorComponent={() => <View style={[styles.divider, { backgroundColor: colors.outline }]} />}
-        ListEmptyComponent={<View style={styles.panel}><ThemedText>{query.data?.totalInViewport
-          ? 'Không có trạm phù hợp bộ lọc.' : 'Không có trạm trong vùng bản đồ.'}</ThemedText></View>}
+        ListEmptyComponent={query.ready && query.isSuccess ? <View style={styles.panel}>
+          <ThemedText>Không có trạm phù hợp trong vùng bản đồ.</ThemedText></View> : undefined}
         renderItem={({ item: { station, distance } }) => <Pressable accessibilityRole="button"
           style={[styles.item, { backgroundColor: colors.surface }]}
           onPress={() => router.push({ pathname: '/stations/[id]', params: { id: station.id } })}>
@@ -89,7 +82,8 @@ function StationList({ scope, position }: { scope: z.infer<typeof scopeSchema>; 
             <ThemedText numberOfLines={2} style={{ color: colors.icon }}>{station.address}</ThemedText>
             <View style={styles.meta}>
               {distance != null && <ThemedText>{number.format(distance)} km · Đường chim bay</ThemedText>}
-              {station.price_per_kwh != null && <ThemedText>{number.format(station.price_per_kwh)} đ/kWh</ThemedText>}
+              {station.price_per_kwh != null && <ThemedText>{formatStationPrice(station.price_per_kwh)}</ThemedText>}
+              {station.max_power_kw != null && <ThemedText>{number.format(station.max_power_kw)} kW</ThemedText>}
               {station.is_24_7 && <ThemedText style={{ color: colors.tint }}>24/7</ThemedText>}
               {station.status === 'maintenance' && <ThemedText style={{ color: colors.warning }}>Đang bảo trì</ThemedText>}
             </View>
@@ -97,13 +91,16 @@ function StationList({ scope, position }: { scope: z.infer<typeof scopeSchema>; 
           <Ionicons name="chevron-forward" size={18} color={colors.icon} />
         </Pressable>} />}
     <DiscoverySheet title="Sắp xếp" visible={show} close={() => setShow(false)}
-      reset={() => setDraft('distance')} apply={() => { setSort(draft); setShow(false); }}>
-      {options.map(({ id, label }) => <Pressable key={id} accessibilityRole="radio" accessibilityState={{ checked: draft === id, disabled: id === 'power' }}
-        disabled={id === 'power'} onPress={() => setDraft(id)} style={styles.option}>
-        <Ionicons name={draft === id ? 'radio-button-on' : 'radio-button-off'} color={id === 'power' ? colors.icon : colors.tint} size={22} />
-        <View style={styles.grow}><ThemedText>{label}</ThemedText>
-          {id === 'power' && <ThemedText style={{ color: colors.icon }}>Danh sách chưa có công suất tối đa của trạm.</ThemedText>}
-        </View>
+      reset={() => setDraft('distance')} apply={() => {
+        cache.setQueryDefaults(sortKey, { gcTime: Infinity });
+        cache.setQueryData(sortKey, draft);
+        setSort(draft);
+        setShow(false);
+      }}>
+      {options.map(({ id, label }) => <Pressable key={id} accessibilityRole="radio" accessibilityState={{ checked: draft === id }}
+        onPress={() => setDraft(id)} style={styles.option}>
+        <Ionicons name={draft === id ? 'radio-button-on' : 'radio-button-off'} color={colors.tint} size={22} />
+        <View style={styles.grow}><ThemedText>{label}</ThemedText></View>
       </Pressable>)}
     </DiscoverySheet>
   </>;

@@ -1,3 +1,4 @@
+import { formatVnd } from "@/src/lib/formatVnd";
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -9,7 +10,7 @@ import { DriverResults } from '@/src/components/base/DriverResults';
 import { DriverCard, DriverScreen } from '@/src/components/layout/DriverScreen';
 import { VietQr } from '../components/VietQr';
 import { TransferDetails } from '../components/TransferDetails';
-import { PAYMENT_POLL_MS, QUERY, formatDate, money, statuses } from '../constants';
+import { PAYMENT_POLL_MS, QUERY, formatDate, statuses } from '../constants';
 import { useVipPlan } from '../hooks';
 import { checkoutLink, fulfilled, pollable } from '../payment-state';
 import { membershipService, paymentError } from '../service';
@@ -19,7 +20,7 @@ export function PaymentScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const parsed = z.uuid().safeParse(id);
   return parsed.success ? <PaymentOrder key={parsed.data} id={parsed.data} />
-    : <DriverScreen title="Thanh toán VIP"><ThemedText>Đơn thanh toán không hợp lệ.</ThemedText></DriverScreen>;
+    : <DriverScreen title="Thanh toán VIP" insetTop={false}><ThemedText>Đơn thanh toán không hợp lệ.</ThemedText></DriverScreen>;
 }
 
 function PaymentOrder({ id }: { id: string }) {
@@ -85,9 +86,9 @@ function PaymentOrder({ id }: { id: string }) {
   if (success && order) return <PaymentSuccess order={order} />;
   const url = checkoutLink(order?.checkout_url);
 
-  return <DriverScreen title="Thanh toán VIP">
+  return <DriverScreen title="Thanh toán VIP" insetTop={false}>
     {!order ? <DriverResults status={query.isError ? 'error' : 'loading'} retry={() => void check()} /> : <DriverCard>
-      <ThemedText type="subtitle">{money.format(order.amount_vnd)}</ThemedText>
+      <ThemedText type="subtitle">{formatVnd(order.amount_vnd)}</ThemedText>
       <ThemedText type="defaultSemiBold">{order.status === 'PAID' ? 'Đã thanh toán, đang xác nhận quyền VIP' : statuses[order.status]}</ThemedText>
       {order.status === 'REVIEW_REQUIRED' && <ThemedText>Đơn đang được đối soát. Vui lòng chờ kết quả xác nhận.</ThemedText>}
       <ThemedText>Mã đơn {order.order_code}</ThemedText>
@@ -130,10 +131,10 @@ function PaymentSuccess({ order }: { order: Payment }) {
   const member = useQuery({ queryKey: QUERY.membership, queryFn: ({ signal }) => membershipService.current(signal),
     refetchOnMount: 'always' });
   const plan = useVipPlan();
-  return <DriverScreen title="Thanh toán thành công!">
+  return <DriverScreen title="Thanh toán thành công!" insetTop={false}>
     <DriverCard tone="success">
       <ThemedText type="subtitle">Bạn đã nâng cấp lên ChargeOps VIP.</ThemedText>
-      <ThemedText>Mã đơn {order.order_code} · {money.format(order.amount_vnd)}</ThemedText>
+      <ThemedText>Mã đơn {order.order_code} · {formatVnd(order.amount_vnd)}</ThemedText>
       {plan.data && <ThemedText>Đã được cấp {plan.data.bonus_quota} lượt gợi ý VIP.</ThemedText>}
       {member.isFetching ? <ThemedText>Đang cập nhật lượt gợi ý…</ThemedText>
         : member.isError ? <BaseButton secondary label="Tải lại lượt gợi ý" onPress={() => void member.refetch()} />

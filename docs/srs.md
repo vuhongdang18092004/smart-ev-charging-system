@@ -263,7 +263,11 @@ Cơ chế cập nhật theo thời gian thực sẽ được hoàn thiện trong
 
 ### 4.9. ChargeOps AI Support
 
-Trạng thái: đã gỡ triển khai chat cũ. Tính năng AI Support dành cho DRIVER vẫn là mục tiêu phát triển trong tương lai. Phạm vi dự kiến gồm hội thoại văn bản và giọng nói, lịch sử, streaming, tra cứu xe/trạm, kiến thức EV, ước tính sạc và điều hướng đến các màn hình nghiệp vụ. Mọi đề xuất thay đổi dữ liệu cá nhân cần được tài xế xác nhận. Thuật toán gợi ý trạm tiếp tục thuộc luồng nghiệp vụ độc lập.
+Tab AI trên Mobile dành cho DRIVER tra cứu trạm sạc bằng văn bản. Tài xế có thể hỏi theo tên trạm, địa chỉ, loại đầu sạc, công suất, trạng thái hoặc mức giá và mở trang chi tiết từ kết quả.
+
+`POST /api/v1/station-chat/messages` nhận câu hỏi tối đa 500 ký tự và bộ lọc từ lượt trước nếu có. Backend dùng Gemini để diễn giải thành bộ lọc có cấu trúc, kiểm tra bộ lọc rồi dùng API tìm kiếm nội bộ để lấy tối đa 5 kết quả từ PostgreSQL. Nội dung hiển thị và liên kết trạm dựa vào dữ liệu ChargeOps. Câu hỏi ngoài phạm vi nhận thông báo hướng dẫn tra cứu trạm.
+
+Cấu hình `GEMINI_API_KEY` và `GEMINI_MODEL` ở Backend. Giới hạn mặc định của mỗi tiến trình Backend là 12 yêu cầu/phút, cấu hình qua `STATION_CHAT_REQUESTS_PER_MINUTE`. Chat dùng văn bản, giữ tạm các lượt trên màn hình và hoạt động độc lập với thuật toán gợi ý trạm. Khi API AI không khả dụng, tài xế có thể mở bản đồ để tìm trạm.
 
 Xem [tài liệu triển khai cũ đã lưu trữ](archive/legacy-ai-support/README.md).
 

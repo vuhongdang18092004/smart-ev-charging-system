@@ -13,17 +13,32 @@ export function OtpInput({ value, onChange, editable }: { value: string; onChang
   return (
     <View style={styles.field}>
       <ThemedText type="defaultSemiBold">Mã xác thực OTP</ThemedText>
-      <View style={styles.row}>
-        {Array.from({ length }, (_, index) => (
-          <View key={index} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden
-            style={[styles.cell, { backgroundColor: focused && index === value.length ? colors.success : colors.subtle }]}>
-            <ThemedText type="subtitle">{value[index] ?? '–'}</ThemedText>
-          </View>
-        ))}
+      <View style={styles.inputFrame}>
         <TextInput accessibilityLabel="Mã xác thực OTP gồm 6 chữ số" value={value} editable={editable}
           onChangeText={(text) => onChange(text.replace(/[^0-9]/g, '').slice(0, length))}
           onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-          maxLength={length} keyboardType="number-pad" autoComplete="one-time-code" caretHidden style={styles.input} />
+          maxLength={length} keyboardType="number-pad" autoComplete="one-time-code" caretHidden
+          underlineColorAndroid="transparent" style={styles.input} />
+        {/* Keep the native input focusable beneath the display cells. */}
+        <View pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden
+          style={[styles.row, { backgroundColor: colors.surface }]}>
+          {Array.from({ length }, (_, index) => {
+            const active = focused && index === value.length;
+            return (
+              <View key={index}
+                style={[
+                  styles.cell,
+                  {
+                    backgroundColor: active ? colors.success : colors.surface,
+                    borderColor: active ? colors.tint : colors.outline,
+                    borderWidth: active ? 1.5 : 1,
+                  },
+                ]}>
+                <ThemedText type="subtitle">{value[index] ?? '–'}</ThemedText>
+              </View>
+            );
+          })}
+        </View>
       </View>
     </View>
   );
@@ -31,7 +46,8 @@ export function OtpInput({ value, onChange, editable }: { value: string; onChang
 
 const styles = StyleSheet.create({
   field: { gap: spacing.sm },
-  row: { position: 'relative', flexDirection: 'row', gap: spacing.sm },
+  inputFrame: { position: 'relative' },
+  row: { flexDirection: 'row', gap: spacing.sm, zIndex: 1 },
   cell: { flex: 1, minHeight: sizing.touch, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center' },
   input: { ...StyleSheet.absoluteFill, color: 'transparent', backgroundColor: 'transparent' },
 });

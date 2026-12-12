@@ -17,11 +17,14 @@ export interface TripStop {
   connector_id: string;
 }
 
+export type TripProgressStop = { station_id: string; connector_id?: string };
+export type TripProgressInput = Omit<TripPlanInput, 'stops' | 'source'> & { source: 'manual'; stops: TripProgressStop[] };
+
 export interface SuggestionStation {
   station_id: string;
   station_name: string;
   address: string;
-  compatible_connectors: { id: string; name: string; code: string | null }[];
+  compatible_connectors: { id: string; name: string; code: string | null; connector_power_kw?: number | null }[];
   recommended_connector: { id: string } | null;
   distance_from_origin_km: number | null;
   total_distance_km: number | null;
@@ -42,6 +45,7 @@ export interface TripSuggestion {
       | 'NO_FEASIBLE_SINGLE_STOP' | 'INSUFFICIENT_INITIAL_RANGE';
     trip_summary: { initial_range_km: number; direct_distance_km: number | null };
     polyline: Coordinates[];
+    battery_reserve_point?: (Coordinates & { segment_index: number }) | null;
     stations: SuggestionStation[];
     corridor_stations: SuggestionStation[];
   };
@@ -61,5 +65,14 @@ export interface TripPlanPreview {
   estimated_minutes: number;
   cost_vnd: number;
   destination_soc: number;
-  stops: { station_name: string; arrival_soc: number; departure_soc: number }[];
+  stops: { connector_id: string; station_name: string; arrival_soc: number; departure_soc: number }[];
+}
+
+export interface TripPlanProgress {
+  reachable: Coordinates[];
+  beyond_reserve: Coordinates[];
+  remaining_range_km: number;
+  blocked_station: string | null;
+  stops: TripPlanPreview['stops'];
+  preview: TripPlanPreview | null;
 }

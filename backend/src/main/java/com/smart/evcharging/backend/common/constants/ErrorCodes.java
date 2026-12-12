@@ -48,6 +48,8 @@ public final class ErrorCodes {
     public static final String INVALID_REQUEST = "error.invalid-request";
     public static final String REQUEST_FAILED = "error.request-failed";
     public static final String INTERNAL_ERROR = "error.internal";
+    public static final String STATION_CHAT_UNAVAILABLE = "error.station-chat-unavailable";
+    public static final String STATION_CHAT_LIMIT = "error.station-chat-limit";
 
     private ErrorCodes() {
     }

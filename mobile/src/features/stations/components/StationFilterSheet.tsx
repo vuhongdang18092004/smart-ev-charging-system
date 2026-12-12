@@ -25,7 +25,8 @@ export function StationFilterSheet({ visible, filters, onChange, onClose, onAppl
       <View style={styles.overlay}>
         <Pressable style={styles.backdrop} onPress={onClose} accessible={false} />
         <SafeAreaView accessibilityViewIsModal edges={['left', 'right', 'bottom']}
-          style={[styles.sheet, { backgroundColor: colors.surface }]}>
+          style={[styles.sheet, { backgroundColor: colors.surface, borderColor: colors.outline, borderTopWidth: 1 }]}>
+          <View style={[styles.handle, { backgroundColor: colors.outline }]} />
           <ThemedText type="title" accessibilityRole="header">Bộ lọc tìm trạm</ThemedText>
           <View style={styles.options}>
             {options.map(({ key, label }) => <ChoiceChip key={key} label={label} selected={filters[key]}
@@ -43,8 +44,9 @@ export function StationFilterSheet({ visible, filters, onChange, onClose, onAppl
 }
 const styles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(17,28,45,0.45)' },
-  sheet: { borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet, padding: spacing.xl, gap: spacing.lg },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(9, 14, 26, 0.52)' },
+  sheet: { borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet, padding: spacing.xl, paddingTop: spacing.md, gap: spacing.lg },
+  handle: { width: 40, height: 4, borderRadius: radius.pill, alignSelf: 'center', marginBottom: spacing.xs },
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   grow: { flexGrow: 1 },
 });

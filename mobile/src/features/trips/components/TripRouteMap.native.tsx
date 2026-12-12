@@ -7,7 +7,7 @@ import type { TripRouteMapProps } from './TripRouteMap';
 
 const padding = { top: 28, bottom: 28, left: 28, right: 28 };
 
-export function TripRouteMap({ points }: TripRouteMapProps) {
+export function TripRouteMap({ points, reachable, beyondReserve, endLabel = 'Điểm đến', compact }: TripRouteMapProps) {
   const colors = Colors[useColorScheme()];
   const map = useRef<MapView>(null);
   const [ready, setReady] = useState(false);
@@ -18,12 +18,17 @@ export function TripRouteMap({ points }: TripRouteMapProps) {
   }, [points, ready]);
   if (!start || !end || points.length < 2) return null;
 
-  return <MapView ref={map} style={styles.map} onMapReady={() => setReady(true)} toolbarEnabled={false}
+  return <MapView ref={map} style={[styles.map, compact && styles.compact]} onMapReady={() => setReady(true)} toolbarEnabled={false}
     initialRegion={{ ...start, latitudeDelta: 0.05, longitudeDelta: 0.05 }}>
-    <Polyline coordinates={points} strokeColor={colors.tint} strokeWidth={4} />
+    {reachable === undefined && <Polyline coordinates={points} strokeColor={colors.tint} strokeWidth={4} />}
+    {reachable && reachable.length > 1 && <Polyline coordinates={reachable} strokeColor="#16803c" strokeWidth={5} />}
+    {beyondReserve && beyondReserve.length > 1 && <Polyline coordinates={beyondReserve} strokeColor="#dc2626" strokeWidth={5} />}
     <Marker coordinate={start} title="Điểm bắt đầu" pinColor={colors.tint} />
-    <Marker coordinate={end} title="Điểm đến" pinColor={colors.danger} />
+    <Marker coordinate={end} title={endLabel} pinColor={colors.danger} />
   </MapView>;
 }
 
-const styles = StyleSheet.create({ map: { width: '100%', height: 220 } });
+const styles = StyleSheet.create({
+  map: { width: '100%', height: 220 },
+  compact: { height: 148 },
+});

@@ -70,7 +70,7 @@ export function StationFeedbackForm({
           required
           aria-describedby={hintId}
         />
-        <p id={hintId} className="text-sm text-slate-600">
+        <p id={hintId} className="text-sm text-muted">
           {STATION_MEDIA_COPY.driverHint}
         </p>
       </div>
@@ -117,18 +117,18 @@ export function StationFeedbackForm({
           id={noteId}
           name={isReview ? "comment" : "note"}
           rows={3}
-          className="w-full rounded-lg border border-current/30 bg-background p-2 text-sm"
+          className="w-full rounded-xl border border-line bg-surface p-3 text-sm text-ink placeholder:text-muted shadow-2xs transition focus:border-brand focus:outline-none focus:ring-3 focus:ring-brand/15"
         />
       </div>
       <section className="grid gap-3 border-t border-line pt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h4 className="font-semibold">{STATION_MEDIA_COPY.media}</h4>
-          <BaseButton onClick={() => mediaRows.add(undefined)}>
+          <h4 className="font-semibold text-ink">{STATION_MEDIA_COPY.media}</h4>
+          <BaseButton size="sm" variant="secondary" onClick={() => mediaRows.add(undefined)}>
             {STATION_MEDIA_COPY.addMedia}
           </BaseButton>
         </div>
         {mediaRows.rows.length > 0 && (
-          <p className="text-sm text-slate-600">{STATION_MEDIA_COPY.urlHint}</p>
+          <p className="text-sm text-muted">{STATION_MEDIA_COPY.urlHint}</p>
         )}
         {mediaRows.rows.map(({ key }, index) => (
           <div

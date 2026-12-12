@@ -10,6 +10,9 @@ public record TripPlanRequest(@NotNull UUID suggestionId, @NotNull Source source
         @NotNull @Size(max = 5) List<@NotNull @Valid Stop> stops) {
     public enum Source { suggested, manual }
     public record Stop(@NotNull UUID stationId, @NotNull UUID connectorId) {}
+    public record Progress(@NotNull UUID suggestionId, @NotNull Source source,
+            @NotNull @Size(min = 1, max = 5) List<@NotNull @Valid ProgressStop> stops) {}
+    public record ProgressStop(@NotNull UUID stationId, UUID connectorId) {}
     public record Save(@NotNull UUID planId) {
         @JsonAnySetter
         public void rejectUnexpectedField(String name, Object value) {

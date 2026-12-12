@@ -30,7 +30,7 @@ export function FeedbackCollection<T extends { id: string }>({
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-slate-600">{emptyLabel}</p>
+        <p className="text-sm text-muted">{emptyLabel}</p>
       )}
       <BasePagination
         page={data.page + 1}

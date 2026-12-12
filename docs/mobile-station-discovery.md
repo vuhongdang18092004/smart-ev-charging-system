@@ -1,5 +1,7 @@
 # ChargeOps Mobile — Tìm trạm theo vùng bản đồ
 
+Bản mô tả dưới đây ghi nhận lần triển khai giao diện ban đầu. Bộ lọc hãng xe/AC/DC, sắp xếp công suất và cache vùng đệm đã được bổ sung trong [bản cập nhật Discovery](/D:/smart-ev-charging-system/docs/station-discovery-performance-and-filtering.md).
+
 Thiết kế đã duyệt gồm Bản đồ, Bộ lọc, Danh sách trạm và Sắp xếp. [Dự án Stitch](https://stitch.withgoogle.com/projects/14724139465963162208)
 
 ## Luồng sử dụng

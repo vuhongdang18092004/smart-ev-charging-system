@@ -3,7 +3,7 @@ import { createDevLogger } from '@/src/lib/logging/devLogger';
 import type { ApiSuccess } from '@/src/types/api';
 import { TRIP_COPY } from '../constants/tripCopy';
 import { tripSuggestionResponseSchema } from '../schemas/tripSuggestionResponse';
-import type { TripPlanInput, TripPlanPreview, TripSuggestion, SuggestionInput } from '../types/tripWorkflow';
+import type { TripPlanInput, TripPlanPreview, TripPlanProgress, TripProgressInput, TripSuggestion, SuggestionInput } from '../types/tripWorkflow';
 
 const calculationTimeoutMs = 60000;
 const log = createDevLogger('TripSuggestion');
@@ -34,6 +34,10 @@ export const tripWorkflowService = {
   },
   async save(planId: string) {
     const { data } = await axiosClient.post<ApiSuccess<{ trip_id: string; route_plan_id: string }>>('/v1/trips', { plan_id: planId });
+    return data.data;
+  },
+  async progress(input: TripProgressInput) {
+    const { data } = await axiosClient.post<ApiSuccess<TripPlanProgress>>('/v1/trips/progress', input, { timeout: calculationTimeoutMs });
     return data.data;
   },
 };

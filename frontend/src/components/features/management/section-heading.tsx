@@ -9,18 +9,20 @@ export function SectionHeading({
   disabled,
 }: SectionHeadingProps) {
   return (
-    <header className="flex flex-wrap items-end justify-between gap-4">
+    <header className="flex flex-wrap items-end justify-between gap-4 border-b border-line/70 pb-5">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">{title}</h1>
-        <p className="mt-2 text-sm text-slate-600">{description}</p>
+        <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">
+          {title}
+        </h1>
+        {description && <p className="mt-1.5 text-sm text-muted">{description}</p>}
       </div>
-      <BaseButton
+      {action && <BaseButton
+        variant="primary"
         disabled={disabled}
         onClick={onAction}
-        className="bg-brand! text-white!"
       >
         {action}
-      </BaseButton>
+      </BaseButton>}
     </header>
   );
 }

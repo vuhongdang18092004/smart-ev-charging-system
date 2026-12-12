@@ -1,5 +1,6 @@
 "use client";
 
+import { formatVnd } from "@/lib/format-vnd";
 import dynamic from "next/dynamic";
 import { BaseButton } from "@/components/base/base-button";
 import { BaseSelect } from "@/components/base/base-select";
@@ -43,10 +44,10 @@ export function StationMapResults({
         selectedId={selected?.id}
         onSelect={onSelect}
       />
-      <aside className="grid content-start gap-4 rounded-xl border border-line bg-workspace p-4">
+      <aside className="grid content-start gap-4 rounded-xl border border-line bg-surface-muted p-4">
         <div>
-          <h2 className="font-semibold">{text.results}</h2>
-          <p className="text-sm text-slate-600">
+          <h2 className="font-semibold text-ink">{text.results}</h2>
+          <p className="text-sm text-muted">
             {text.located(
               stations.filter(hasStationCoordinates).length,
               stations.length,
@@ -64,21 +65,21 @@ export function StationMapResults({
             ]}
           />
         ) : (
-          <p className="text-sm">{text.empty}</p>
+          <p className="text-sm text-muted">{text.empty}</p>
         )}
         {selected ? (
           <div
-            className="grid gap-3 rounded-xl border border-line bg-white p-4"
+            className="grid gap-3 rounded-xl border border-line bg-surface p-4 shadow-2xs"
             aria-live="polite"
           >
             <div>
-              <h3 className="font-semibold">{selected.name}</h3>
-              <p className="text-sm text-slate-600">{selected.address}</p>
+              <h3 className="font-semibold text-ink">{selected.name}</h3>
+              <p className="text-sm text-muted">{selected.address}</p>
             </div>
             <dl className="grid gap-2 text-sm">
               <div>
                 <dt className="font-medium">{COPY.price}</dt>
-                <dd>{selected.price_per_kwh ?? COPY.empty}</dd>
+                <dd>{selected.price_per_kwh == null ? COPY.empty : `${formatVnd(selected.price_per_kwh)}/kWh`}</dd>
               </div>
               <div>
                 <dt className="font-medium">{COPY.phone}</dt>
@@ -106,7 +107,8 @@ export function StationMapResults({
             )}
             <div className="flex flex-wrap gap-2">
               <BaseButton
-                className="bg-brand! text-white!"
+                size="sm"
+                variant="primary"
                 onClick={() => onOpen(selected.id)}
               >
                 {COPY.view}
@@ -114,6 +116,8 @@ export function StationMapResults({
               {canManageStation(user, selected) && (
                 <>
                   <BaseButton
+                    size="sm"
+                    variant="secondary"
                     onClick={() =>
                       onOpen(selected.id, { kind: "edit-station" })
                     }
@@ -121,7 +125,8 @@ export function StationMapResults({
                     {COPY.edit}
                   </BaseButton>
                   <BaseButton
-                    className="bg-red-700! text-white!"
+                    size="sm"
+                    variant="danger"
                     onClick={() =>
                       onOpen(selected.id, { kind: "delete-station" })
                     }
@@ -134,7 +139,7 @@ export function StationMapResults({
           </div>
         ) : (
           stations.length > 0 && (
-            <p className="text-sm text-slate-600">{text.choose}</p>
+            <p className="text-sm text-muted">{text.choose}</p>
           )
         )}
       </aside>

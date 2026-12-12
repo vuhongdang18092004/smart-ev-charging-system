@@ -64,13 +64,13 @@ export function BlogDetails({
       {post && !action && (
         <div className="grid gap-5">
           <div>
-            <p className="text-sm text-muted-foreground">
+            <p className="inline-flex rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-medium text-muted">
               {BLOG_STATUS_LABELS[post.status]}
             </p>
-            <h3 className="mt-1 break-words text-2xl font-semibold">
+            <h3 className="mt-2 break-words text-2xl font-semibold text-ink">
               {post.title}
             </h3>
-            {post.summary && <p className="mt-2 break-words">{post.summary}</p>}
+            {post.summary && <p className="mt-2 break-words text-muted">{post.summary}</p>}
           </div>
           <dl className="grid gap-3 text-sm sm:grid-cols-2">
             <div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { formatVnd } from "@/lib/format-vnd";
 import { useCallback, useState, type FormEvent } from "react";
 import { BaseButton } from "@/components/base/base-button";
 import { BaseInput } from "@/components/base/base-input";
@@ -100,27 +101,29 @@ export function StationsPage({ user }: { user: WebUser }) {
         {operators.error !== undefined && <ResourceFeedback {...operators} />}
         {types.error !== undefined && <ResourceFeedback {...types} />}
         {admin && operators.data && !operatorItems.length && (
-            <p className="rounded-xl border border-line bg-white p-3 text-sm text-slate-600">
-              {COPY.noReference}
-            </p>
-          )}
+          <p className="rounded-xl border border-line bg-surface p-3 text-sm text-muted">
+            {COPY.noReference}
+          </p>
+        )}
       </div>
-      <section className="grid gap-5 rounded-2xl border border-line bg-white p-5 shadow-sm">
+      <section className="grid gap-5 rounded-2xl border border-line bg-surface p-5 shadow-xs">
         <div
           role="group"
           aria-label={STATION_MAP_COPY.view}
-          className="flex flex-wrap gap-2"
+          className="inline-flex w-fit flex-wrap gap-1 rounded-xl border border-line bg-surface-muted p-1"
         >
           <BaseButton
+            size="sm"
+            variant={!mapMode ? "primary" : "ghost"}
             aria-pressed={!mapMode}
-            className={!mapMode ? "bg-brand! text-white!" : ""}
             onClick={() => setMapMode(false)}
           >
             {STATION_MAP_COPY.list}
           </BaseButton>
           <BaseButton
+            size="sm"
+            variant={mapMode ? "primary" : "ghost"}
             aria-pressed={mapMode}
-            className={mapMode ? "bg-brand! text-white!" : ""}
             onClick={() => setMapMode(true)}
           >
             {STATION_MAP_COPY.map}
@@ -173,10 +176,12 @@ export function StationsPage({ user }: { user: WebUser }) {
             ]}
           />
           <div className="flex gap-2">
-            <BaseButton type="submit" className="bg-brand! text-white!">
+            <BaseButton type="submit" variant="primary">
               {COPY.apply}
             </BaseButton>
-            <BaseButton type="reset">{COPY.reset}</BaseButton>
+            <BaseButton type="reset" variant="secondary">
+              {COPY.reset}
+            </BaseButton>
           </div>
         </form>
         <ResourceFeedback {...stations} />
@@ -192,7 +197,7 @@ export function StationsPage({ user }: { user: WebUser }) {
         )}
         {!mapMode && stations.data && (
           <div className="grid gap-4">
-            <p className="text-sm text-slate-600">
+            <p className="text-sm font-medium text-muted">
               {COPY.total(stations.data.total_elements)}
             </p>
             <BaseTable<Station>
@@ -205,15 +210,15 @@ export function StationsPage({ user }: { user: WebUser }) {
                   header: COPY.station,
                   render: (row) => (
                     <div className="min-w-36">
-                      <p className="font-semibold">{row.name}</p>
-                      <p className="text-slate-600">{row.address}</p>
+                      <p className="font-semibold text-ink">{row.name}</p>
+                      <p className="text-xs text-muted">{row.address}</p>
                     </div>
                   ),
                 },
                 {
                   id: "price",
                   header: COPY.price,
-                  render: (row) => row.price_per_kwh ?? COPY.empty,
+                  render: (row) => row.price_per_kwh == null ? COPY.empty : `${formatVnd(row.price_per_kwh)}/kWh`,
                 },
                 {
                   id: "operator",
@@ -227,7 +232,13 @@ export function StationsPage({ user }: { user: WebUser }) {
                   id: "status",
                   header: COPY.status,
                   render: (row) => (
-                    <span className="inline-flex rounded-full bg-workspace px-2.5 py-1 font-medium">
+                    <span
+                      className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${
+                        row.status === "open"
+                          ? "bg-brand-soft text-brand-ink"
+                          : "bg-surface-muted text-muted"
+                      }`}
+                    >
                       {row.status ? VALUE_LABELS[row.status] : COPY.empty}
                     </span>
                   ),
@@ -236,7 +247,7 @@ export function StationsPage({ user }: { user: WebUser }) {
                   id: "location-type",
                   header: STATION_MEDIA_COPY.locationType,
                   render: (row) => (
-                    <span className="inline-flex rounded-full bg-workspace px-2 py-1 text-xs font-medium">
+                    <span className="inline-flex rounded-full bg-surface-muted px-2.5 py-1 text-xs font-medium text-ink">
                       {STATION_MEDIA_COPY.location[row.location_type] ??
                         COPY.empty}
                     </span>
@@ -259,7 +270,11 @@ export function StationsPage({ user }: { user: WebUser }) {
                   id: "actions",
                   header: COPY.actions,
                   render: (row) => (
-                    <BaseButton onClick={() => setSelected({ id: row.id })}>
+                    <BaseButton
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setSelected({ id: row.id })}
+                    >
                       {COPY.view}
                     </BaseButton>
                   ),

@@ -21,7 +21,7 @@ import { hasStationCoordinates } from "@/utils/station-management";
 
 const pin = divIcon({
   className:
-    "grid size-[30px] place-items-center rounded-full border-2 border-white bg-brand text-sm font-bold text-white shadow-md",
+    "grid size-[30px] place-items-center rounded-full border-2 border-surface bg-brand text-sm font-bold text-on-brand shadow-md",
   html: "⚡",
   iconSize: [view.iconSize, view.iconSize],
 });
@@ -106,7 +106,7 @@ export function StationMap({
   }, [selectedId, stations]);
 
   return (
-    <div className="relative isolate min-w-0 overflow-hidden rounded-xl border border-line bg-workspace">
+    <div className="relative isolate min-w-0 overflow-hidden rounded-xl border border-line bg-surface-muted">
       <div
         ref={container}
         aria-label={text.map}
@@ -115,7 +115,7 @@ export function StationMap({
       {tileError && (
         <p
           role="status"
-          className="absolute inset-x-12 top-2 z-1000 rounded-lg border border-line bg-white p-2 text-sm"
+          className="absolute inset-x-12 top-2 z-1000 rounded-lg border border-line bg-surface p-2 text-sm text-ink shadow-sm"
         >
           {text.tilesUnavailable}
         </p>

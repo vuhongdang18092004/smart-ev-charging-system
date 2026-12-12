@@ -61,7 +61,7 @@ export function BlogPage({ user }: BlogPageProps) {
         action={BLOG_COPY.create}
         onAction={() => setCreating(true)}
       />
-      <section className="grid gap-5 rounded-2xl border border-line bg-white p-5 shadow-sm">
+      <section className="grid gap-5 rounded-2xl border border-line bg-surface p-5 shadow-xs">
         <form
           onSubmit={filter}
           className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-4"
@@ -73,11 +73,11 @@ export function BlogPage({ user }: BlogPageProps) {
             options={[{ value: "", label: BLOG_COPY.allStatuses }, ...statuses]}
           />
           {admin && <BaseInput name="authorId" label={BLOG_COPY.author} />}
-          <BaseButton type="submit" className="justify-self-start">
+          <BaseButton type="submit" variant="primary" className="justify-self-start">
             {BLOG_COPY.filter}
           </BaseButton>
           {filterError && (
-            <p role="alert" className="text-sm text-red-700 md:col-span-2">
+            <p role="alert" className="text-sm text-danger-ink md:col-span-2">
               {filterError}
             </p>
           )}
@@ -86,7 +86,7 @@ export function BlogPage({ user }: BlogPageProps) {
         {rows && (
           <>
             {!rows.content.length ? (
-              <p className="text-sm">{BLOG_COPY.empty}</p>
+              <p className="text-sm text-muted">{BLOG_COPY.empty}</p>
             ) : (
               <BaseTable<BlogPost>
                 caption={BLOG_COPY.title}
@@ -96,13 +96,13 @@ export function BlogPage({ user }: BlogPageProps) {
                   {
                     id: "title",
                     header: BLOG_COPY.heading,
-                    render: (row) => row.title,
+                    render: (row) => <span className="font-medium text-ink">{row.title}</span>,
                   },
                   {
                     id: "status",
                     header: COPY.status,
                     render: (row) => (
-                      <span className="inline-block rounded-full border border-line px-2 py-1 text-xs font-medium">
+                      <span className="inline-block rounded-full border border-line bg-surface-muted px-2.5 py-0.5 text-xs font-medium text-ink">
                         {BLOG_STATUS_LABELS[row.status]}
                       </span>
                     ),
@@ -116,7 +116,11 @@ export function BlogPage({ user }: BlogPageProps) {
                     id: "actions",
                     header: COPY.actions,
                     render: (row) => (
-                      <BaseButton onClick={() => setSelectedId(row.id)}>
+                      <BaseButton
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => setSelectedId(row.id)}
+                      >
                         {BLOG_COPY.detail}
                       </BaseButton>
                     ),

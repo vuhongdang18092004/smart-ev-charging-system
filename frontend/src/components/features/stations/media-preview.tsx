@@ -36,7 +36,7 @@ export function MediaPreview({ url, label, poster, video }: MediaPreviewProps) {
         href={source}
         target="_blank"
         rel="noopener noreferrer"
-        className="w-fit text-xs font-medium text-brand underline"
+        className="w-fit text-xs font-medium text-brand-ink underline"
       >
         {STATION_MEDIA_COPY.openMedia}
       </a>

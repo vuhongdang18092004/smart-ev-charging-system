@@ -8,6 +8,7 @@ import com.smart.evcharging.backend.dto.request.*;
 import com.smart.evcharging.backend.dto.response.*;
 import com.smart.evcharging.backend.entity.*;
 import com.smart.evcharging.backend.repository.*;
+import java.math.BigDecimal;
 import com.smart.evcharging.backend.service.StationService;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -15,9 +16,11 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.data.domain.*;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
@@ -60,7 +63,7 @@ public class StationServiceImpl extends BaseServiceImpl<Station, UUID> implement
     public PaginatedResponse<StationResponse> search(StationFilter filter, Pageable pageable, boolean activeOperatorsOnly) {
         int coordinates = (filter.latitude() == null ? 0 : 1) + (filter.longitude() == null ? 0 : 1)
                 + (filter.radiusKm() == null ? 0 : 1);
-        if ((coordinates != 0 && coordinates != 3)
+        if ((coordinates != 0 && coordinates != 3) || invalidBounds(filter)
                 || invalidRange(filter.minPowerKw(), filter.maxPowerKw(), false)
                 || invalidRange(filter.minPricePerKwh(), filter.maxPricePerKwh(),
                         Boolean.TRUE.equals(filter.minPriceExclusive()) || Boolean.TRUE.equals(filter.maxPriceExclusive()))) {
@@ -91,7 +94,25 @@ public class StationServiceImpl extends BaseServiceImpl<Station, UUID> implement
             matches = matches.and((root, query, cb) -> cb.equal(root.get("parkingFeeType"), filter.parkingFeeType()));
         }
         Pageable stablePage = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by("name", "id"));
-        return PaginatedResponse.from(stations.findAll(matches, stablePage).map(StationServiceImpl::toStation));
+        var result = stations.findAll(matches, stablePage);
+        var powers = maximumPowers(result.getContent());
+        return PaginatedResponse.from(result.map(station -> toStation(station, powers.get(station.getId()))));
+    }
+
+    private Map<UUID, BigDecimal> maximumPowers(List<Station> stations) {
+        if (stations.isEmpty()) return Map.of();
+        return connectors.findMaximumPowers(stations.stream().map(Station::getId).toList()).stream()
+                .collect(Collectors.toMap(ConnectorRepository.StationPower::getStationId,
+                        ConnectorRepository.StationPower::getMaxPowerKw));
+    }
+
+    private static boolean invalidBounds(StationFilter filter) {
+        if (filter.south() == null && filter.north() == null && filter.west() == null && filter.east() == null) return false;
+        if (filter.south() == null || filter.north() == null || filter.west() == null || filter.east() == null) return true;
+        double longitudeSpan = filter.east() - filter.west();
+        if (longitudeSpan < 0) longitudeSpan += 360;
+        double latitudeSpan = filter.north() - filter.south();
+        return !(longitudeSpan > 0 && longitudeSpan <= 2 && latitudeSpan > 0 && latitudeSpan <= 2);
     }
 
     private static boolean invalidRange(java.math.BigDecimal min, java.math.BigDecimal max, boolean exclusive) {
@@ -104,7 +125,7 @@ public class StationServiceImpl extends BaseServiceImpl<Station, UUID> implement
         requireOwner(station);
         List<ConnectorResponse> items = connectors.findByStationIdOrderById(id).stream()
                 .map(StationServiceImpl::toConnector).toList();
-        return new StationDetailResponse(toStation(station), items);
+        return new StationDetailResponse(toStation(station, maximumPowers(List.of(station)).get(id)), items);
     }
 
     @Override
@@ -335,13 +356,17 @@ public class StationServiceImpl extends BaseServiceImpl<Station, UUID> implement
     }
 
     private static StationResponse toStation(Station station) {
+        return toStation(station, null);
+    }
+
+    private static StationResponse toStation(Station station, BigDecimal maxPowerKw) {
         return new StationResponse(station.getId(), station.getOperator().getId(),
                 station.getName(), station.getAddress(), station.getLat(), station.getLng(), station.getStatus(),
                 station.getIs24_7(), station.getOpeningTime(), station.getClosingTime(), station.getAccessType(),
                 station.getSourceUrl(), station.getLastSyncedAt(), station.getCreatedAt(), station.getUpdatedAt(),
                 station.getLocationType(), station.getParkingFeeType(), station.getAvgRating(), station.getRatingCount(),
                 station.getImages().stream().sorted(IMAGE_ORDER).map(StationServiceImpl::toImage).toList(),
-                station.getPricePerKwh(), station.getPhone());
+                station.getPricePerKwh(), station.getPhone(), maxPowerKw);
     }
 
     private static ConnectorResponse toConnector(Connector connector) {

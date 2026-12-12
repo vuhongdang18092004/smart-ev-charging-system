@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { StyleSheet, View } from 'react-native';
 import MapView, { Marker, type LatLng } from 'react-native-maps';
@@ -15,10 +15,11 @@ function closeRegion(point: LatLng) {
   return { ...point, latitudeDelta: 0.035, longitudeDelta: 0.035 };
 }
 
-export default function StationMapCanvas({ stations, selectedId, location, initialRegion, cameraTarget, onRegionComplete, onSelect }: StationMapCanvasProps) {
+export default memo(function StationMapCanvas({ stations, selectedId, location, initialRegion, cameraTarget, onRegionComplete, onSelect }: StationMapCanvasProps) {
   const map = useRef<MapView>(null);
   const [ready, setReady] = useState(false);
   const colors = Colors[useColorScheme()];
+  const points = useMemo(() => stations.filter(hasStationCoordinates), [stations]);
 
   useEffect(() => {
     if (!ready || !map.current) return;
@@ -27,15 +28,15 @@ export default function StationMapCanvas({ stations, selectedId, location, initi
       map.current.animateToRegion(closeRegion({ longitude: location[0], latitude: location[1] }));
       return;
     }
-    const points = stations.filter(hasStationCoordinates).map(({ lat, lng }) => ({ latitude: lat, longitude: lng }));
-    const first = points[0];
+    const coordinates = points.map(({ lat, lng }) => ({ latitude: lat, longitude: lng }));
+    const first = coordinates[0];
     if (!first) return;
-    if (points.every((point) => point.latitude === first.latitude && point.longitude === first.longitude)) {
+    if (coordinates.every((point) => point.latitude === first.latitude && point.longitude === first.longitude)) {
       map.current.animateToRegion(closeRegion(first));
     } else {
-      map.current.fitToCoordinates(points, { edgePadding, animated: true });
+      map.current.fitToCoordinates(coordinates, { edgePadding, animated: true });
     }
-  }, [initialRegion, location, ready, stations]);
+  }, [initialRegion, location, ready, points]);
 
   useEffect(() => {
     if (ready && initialRegion && cameraTarget) map.current?.animateToRegion(cameraTarget);
@@ -45,22 +46,28 @@ export default function StationMapCanvas({ stations, selectedId, location, initi
     <MapView ref={map} style={initialRegion ? StyleSheet.absoluteFill : styles.map} initialRegion={initialRegion ?? vietnam}
       onRegionChangeComplete={onRegionComplete} onMapReady={() => setReady(true)}
       moveOnMarkerPress={false} toolbarEnabled={false}>
-      {stations.filter(hasStationCoordinates).map((station) => (
-        <Marker key={station.id} coordinate={{ latitude: station.lat, longitude: station.lng }}
-          // Android's marker setter unboxes the color, so keep it defined when selection changes.
-          title={station.name} pinColor={station.id === selectedId ? colors.tint : colors.danger}
-          onPress={() => onSelect(station.id)}>
-          {initialRegion && <View style={[styles.marker, { backgroundColor: station.id === selectedId ? colors.tint : colors.surface,
-            borderColor: station.status === 'maintenance' ? colors.warning : colors.tint }] }>
-            <Ionicons name={station.status === 'maintenance' ? 'construct-outline' : 'flash-outline'} size={16}
-              color={station.id === selectedId ? colors.onTint : station.status === 'maintenance' ? colors.warning : colors.tint} />
-          </View>}
-        </Marker>
+      {points.map(({ id, name, lat, lng, status }) => (
+        <StationMarker key={id} id={id} name={name} latitude={lat} longitude={lng} selected={id === selectedId}
+          maintenance={status === 'maintenance'} custom={!!initialRegion} onSelect={onSelect} />
       ))}
       {location && <Marker coordinate={{ longitude: location[0], latitude: location[1] }}
         title="Vị trí của tôi" pinColor={colors.tint} />}
     </MapView>
   );
-}
+});
+
+const StationMarker = memo(function StationMarker({ id, name, latitude, longitude, selected, maintenance, custom,
+  onSelect }: LatLng & { id: string; name: string; selected: boolean; maintenance: boolean; custom: boolean;
+    onSelect: StationMapCanvasProps['onSelect'] }) {
+  const colors = Colors[useColorScheme()];
+  const coordinate = useMemo(() => ({ latitude, longitude }), [latitude, longitude]);
+  const accent = maintenance ? colors.warning : colors.tint;
+  return <Marker coordinate={coordinate} title={name} pinColor={selected ? colors.tint : colors.danger}
+    onPress={() => onSelect(id)}>
+    {custom && <View style={[styles.marker, { backgroundColor: selected ? colors.tint : colors.surface, borderColor: accent }]}>
+      <Ionicons name={maintenance ? 'construct-outline' : 'flash-outline'} size={16} color={selected ? colors.onTint : accent} />
+    </View>}
+  </Marker>;
+});
 
 const styles = StyleSheet.create({ map: { width: '100%', height: 380 }, marker: { width: 29, height: 29, borderRadius: radius.pill, borderWidth: 2, alignItems: 'center', justifyContent: 'center' } });

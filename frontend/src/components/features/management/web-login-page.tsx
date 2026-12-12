@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { BaseButton } from "@/components/base/base-button";
 import { BaseInput } from "@/components/base/base-input";
+import { ThemeToggle } from "@/components/base/theme-toggle";
 import { COPY } from "@/constants/management";
 import {
   WEB_AUTH_COPY,
@@ -86,19 +87,45 @@ export function WebLoginPage() {
   }
 
   return (
-    <main className="management-workspace grid min-h-screen place-items-center bg-workspace p-4 text-ink">
-      <section className="grid w-full max-w-md gap-5 rounded-2xl border border-line bg-white p-6 shadow-sm">
-        <header className="grid gap-2">
-          <p className="font-semibold text-brand">{COPY.app}</p>
-          <h1 className="text-2xl font-semibold tracking-tight">
+    <main className="management-workspace relative flex min-h-screen flex-col items-center justify-center bg-workspace p-4 text-ink">
+      <div className="absolute top-4 right-4 sm:top-6 sm:right-6">
+        <ThemeToggle compact />
+      </div>
+      <section className="grid w-full max-w-md gap-6 rounded-2xl border border-line bg-surface p-7 shadow-xl shadow-slate-950/5 dark:shadow-black/40">
+        <header className="grid gap-2.5">
+          <div className="flex items-center gap-2.5">
+            <span
+              aria-hidden="true"
+              className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand text-on-brand shadow-xs"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="size-4.5"
+              >
+                <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
+              </svg>
+            </span>
+            <p className="text-sm font-bold tracking-tight text-brand-ink">
+              {COPY.app}
+            </p>
+          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-ink">
             {titles[mode]}
           </h1>
           {mode === "login" && (
-            <p className="text-sm text-slate-600">{WEB_AUTH_COPY.intro}</p>
+            <p className="text-sm text-muted">{WEB_AUTH_COPY.intro}</p>
           )}
         </header>
         {notice && (
-          <p role="status" className="rounded-lg bg-workspace p-3 text-sm">
+          <p
+            role="status"
+            className="rounded-xl border border-brand/25 bg-brand-soft p-3 text-sm font-medium text-brand-ink"
+          >
             {notice}
           </p>
         )}
@@ -142,28 +169,28 @@ export function WebLoginPage() {
             />
           )}
         </ManagedForm>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 border-t border-line pt-4">
           {mode === "login" ? (
             <>
-              <BaseButton onClick={() => choose("resend-otp")}>
+              <BaseButton size="sm" variant="ghost" onClick={() => choose("resend-otp")}>
                 {WEB_AUTH_COPY.verify}
               </BaseButton>
-              <BaseButton onClick={() => choose("forgot-password")}>
+              <BaseButton size="sm" variant="ghost" onClick={() => choose("forgot-password")}>
                 {WEB_AUTH_COPY.forgot}
               </BaseButton>
             </>
           ) : (
             <>
-              <BaseButton onClick={() => choose("login")}>
+              <BaseButton size="sm" variant="secondary" onClick={() => choose("login")}>
                 {WEB_AUTH_COPY.returnToLogin}
               </BaseButton>
               {mode === "verify-email" && (
-                <BaseButton onClick={() => choose("resend-otp")}>
+                <BaseButton size="sm" variant="ghost" onClick={() => choose("resend-otp")}>
                   {WEB_AUTH_COPY.resend}
                 </BaseButton>
               )}
               {mode === "reset-password" && (
-                <BaseButton onClick={() => choose("forgot-password")}>
+                <BaseButton size="sm" variant="ghost" onClick={() => choose("forgot-password")}>
                   {WEB_AUTH_COPY.resend}
                 </BaseButton>
               )}

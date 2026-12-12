@@ -180,7 +180,7 @@ export function VehicleInfoPage({ user }: { user: WebUser }) {
               defaultValue={row?.[name] ?? ""}
             />
           ))}
-          <fieldset className="grid gap-3 rounded-md border border-line p-3">
+          <fieldset className="grid gap-4 rounded-xl border border-line bg-surface-muted p-4">
             <legend className="px-1 text-sm font-semibold">
               {text.connectors}
             </legend>
@@ -209,10 +209,11 @@ export function VehicleInfoPage({ user }: { user: WebUser }) {
                         options.map((connector) => (
                           <label
                             key={connector.id}
-                            className="flex items-center gap-2 py-1 text-sm"
+                            className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-sm hover:bg-surface"
                           >
                             <input
                               type="checkbox"
+                              className="size-4 shrink-0 accent-brand"
                               name="connector_type_ids"
                               value={connector.id}
                               defaultChecked={selected.has(connector.id)}

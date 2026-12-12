@@ -44,11 +44,11 @@ export function StationFeedback({
                 <p className="font-semibold">
                   {STATION_MEDIA_COPY.stars(review.rating)}
                 </p>
-                <span className="text-xs text-slate-600">
+                <span className="text-xs text-muted">
                   {formatFeedbackDate(review.created_at)}
                 </span>
               </div>
-              <p className="break-all text-xs text-slate-600">
+              <p className="break-all text-xs text-muted">
                 {STATION_MEDIA_COPY.driver(review.driver_id)}
               </p>
               {review.comment && (
@@ -77,17 +77,17 @@ export function StationFeedback({
                 <p className="font-semibold">
                   {STATION_MEDIA_COPY.issueLabels[report.issue_type]}
                 </p>
-                <span className="rounded-full bg-workspace px-2 py-1 text-xs">
+                <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-medium text-ink">
                   {report.status
                     ? STATION_MEDIA_COPY.reportStatus[report.status]
                     : COPY.empty}
                 </span>
               </div>
-              <p className="break-all text-xs text-slate-600">
+              <p className="break-all text-xs text-muted">
                 {STATION_MEDIA_COPY.driver(report.driver_id)}
               </p>
               {report.created_at && (
-                <p className="text-xs text-slate-600">
+                <p className="text-xs text-muted">
                   {formatFeedbackDate(report.created_at)}
                 </p>
               )}

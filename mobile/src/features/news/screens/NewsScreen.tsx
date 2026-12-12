@@ -2,6 +2,8 @@ import { useCallback, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
+import { Colors } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { BaseButton } from '@/src/components/base/BaseButton';
 import { BaseInput } from '@/src/components/base/BaseInput';
 import { DriverPagination, DriverResults } from '@/src/components/base/DriverResults';
@@ -14,6 +16,7 @@ import { newsService } from '../services/newsService';
 
 export function NewsScreen() {
   const router = useRouter();
+  const colors = Colors[useColorScheme()];
   const [page, setPage] = useState(0);
   const [draft, setDraft] = useState('');
   const [keyword, setKeyword] = useState('');
@@ -41,8 +44,8 @@ export function NewsScreen() {
                 <ThemedText type={featured ? 'subtitle' : 'defaultSemiBold'} numberOfLines={featured ? 4 : 2}>
                   {article.title}
                 </ThemedText>
-                {!!article.summary && <ThemedText numberOfLines={featured ? 3 : 2}>{article.summary}</ThemedText>}
-                <ThemedText>{new Date(article.published_at).toLocaleDateString('vi-VN')}</ThemedText>
+                {!!article.summary && <ThemedText numberOfLines={featured ? 3 : 2} style={{ color: colors.icon }}>{article.summary}</ThemedText>}
+                <ThemedText style={{ color: colors.icon }}>{new Date(article.published_at).toLocaleDateString('vi-VN')}</ThemedText>
               </View>
             </View>
             <BaseButton label="Đọc chi tiết" icon="arrow-forward" secondary

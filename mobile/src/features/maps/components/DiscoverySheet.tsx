@@ -15,7 +15,8 @@ export function DiscoverySheet({ title, visible, close, reset, apply, tall, chil
   const colors = Colors[useColorScheme()];
   return <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
     <View style={styles.backdrop}>
-      <SafeAreaView edges={['bottom']} style={[styles.sheet, { backgroundColor: colors.surface }, tall && styles.tall]}>
+      <SafeAreaView edges={['bottom']} style={[styles.sheet, { backgroundColor: colors.surface, borderColor: colors.outline, borderTopWidth: 1 }, tall && styles.tall]}>
+        <View style={[styles.handle, { backgroundColor: colors.outline }]} />
         <View style={[styles.header, { borderBottomColor: colors.outline }]}>
           <Pressable accessibilityRole="button" onPress={reset} style={styles.control}><ThemedText style={{ color: colors.tint }}>Đặt lại</ThemedText></Pressable>
           <ThemedText type="subtitle">{title}</ThemedText>
@@ -40,8 +41,9 @@ export function DiscoveryChip({ label, selected, onPress }: { label: string; sel
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#0006' },
+  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(9, 14, 26, 0.52)' },
   sheet: { borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet, maxHeight: '88%' },
+  handle: { width: 40, height: 4, borderRadius: radius.pill, alignSelf: 'center', marginTop: spacing.sm },
   tall: { height: '85%' }, body: { flex: 1 }, compactBody: { flexGrow: 0, flexShrink: 1 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.lg, borderBottomWidth: StyleSheet.hairlineWidth },
   control: { minHeight: sizing.touch, minWidth: 62, alignItems: 'center', justifyContent: 'center' },

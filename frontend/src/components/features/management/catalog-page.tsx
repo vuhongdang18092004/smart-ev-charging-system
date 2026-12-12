@@ -42,12 +42,12 @@ export function CatalogPage<Row extends { id: string }>({
         action={action}
         onAction={() => setDialog({ kind: "create" })}
       />
-      <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
+      <section className="rounded-2xl border border-line bg-surface p-5 shadow-xs">
         {toolbar}
         <ResourceFeedback {...collection} />
         {collection.data && (
           <>
-            <p className="mb-3 text-sm text-slate-600">
+            <p className="mb-3 text-sm font-medium text-muted">
               {COPY.total(collection.data.length)}
             </p>
             <BaseTable
@@ -61,6 +61,8 @@ export function CatalogPage<Row extends { id: string }>({
                     <div className="flex flex-wrap gap-2">
                       {canEdit(row) && (
                         <BaseButton
+                          size="sm"
+                          variant="secondary"
                           onClick={() => setDialog({ kind: "edit", row })}
                         >
                           {COPY.editCatalogItem}
@@ -68,6 +70,8 @@ export function CatalogPage<Row extends { id: string }>({
                       )}
                       {remove && canEdit(row) && (
                         <BaseButton
+                          size="sm"
+                          variant="danger"
                           onClick={() => setDialog({ kind: "delete", row })}
                         >
                           {COPY.delete}
@@ -75,6 +79,8 @@ export function CatalogPage<Row extends { id: string }>({
                       )}
                       {secondaryAction && (
                         <BaseButton
+                          size="sm"
+                          variant="secondary"
                           onClick={() => setDialog({ kind: "secondary", row })}
                         >
                           {secondaryAction.label}

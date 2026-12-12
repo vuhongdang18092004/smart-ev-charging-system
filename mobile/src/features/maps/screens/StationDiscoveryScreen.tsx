@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { ActivityIndicator, Keyboard, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import type { Region } from 'react-native-maps';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -13,14 +14,27 @@ import { resolveTripPoint } from '@/src/features/trips/services/tripGeocoding';
 import { DiscoveryChip, DiscoverySheet } from '../components/DiscoverySheet';
 import StationMapCanvas from '../components/StationMapCanvas';
 import { useCurrentPosition } from '../hooks/useCurrentPosition';
-import { defaultFilters, initialRegion, useViewportStations } from '../hooks/useViewportStations';
+import { bufferedCoverage, chooseCoverage, covers, defaultFilters, initialRegion, isTooWide, powerLabels, useViewportStations,
+  vehicleLabels } from '../hooks/useViewportStations';
+
+const CAMERA_SETTLE_MS = 350;
+const initialCoverage = bufferedCoverage(initialRegion);
+
+function toggle<T>(values: T[], value: T) {
+  return values.includes(value) ? values.filter((item) => item !== value) : [...values, value];
+}
+
+function entries<T extends Record<string, string>>(labels: T) {
+  return Object.entries(labels) as [keyof T, string][];
+}
 
 export function StationDiscoveryScreen() {
   const colors = Colors[useColorScheme()];
   const router = useRouter();
+  const cache = useQueryClient();
   const gps = useCurrentPosition();
   const [region, setRegion] = useState(initialRegion);
-  const [viewport, setViewport] = useState(initialRegion);
+  const [coverage, setCoverage] = useState(initialCoverage);
   const [camera, setCamera] = useState<Region>();
   const [filters, setFilters] = useState(defaultFilters);
   const [draft, setDraft] = useState(defaultFilters);
@@ -29,18 +43,24 @@ export function StationDiscoveryScreen() {
   const [place, setPlace] = useState('');
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
-  const query = useViewportStations({ region: viewport, filters });
-  const updating = viewport !== region || (!query.tooWide && query.isFetching);
-  const ready = !query.tooWide && viewport === region;
-  const stations = ready ? query.data?.stations ?? [] : [];
+  const query = useViewportStations({ region, coverage, filters });
+  const stations = query.stations;
+  const loading = !query.tooWide && query.isPending && !query.hasLoaded;
+  const empty = query.ready && query.isSuccess && query.visible.length === 0;
   const station = stations.find(({ id }) => id === selected);
   const focusRequest = useRef(0);
-  const filterCount = Object.values(filters).filter(Boolean).length;
+  const filterCount = Number(filters.open) + Number(filters.maintenance) + Number(filters.always)
+    + filters.vehicles.length + filters.powers.length;
 
   useEffect(() => {
-    const timer = setTimeout(() => setViewport(region), 350);
+    if (isTooWide(region) || covers(coverage, region)) return;
+    const timer = setTimeout(() => setCoverage(chooseCoverage(cache, region, filters)), CAMERA_SETTLE_MS);
     return () => clearTimeout(timer);
-  }, [region]);
+  }, [cache, coverage, filters, region]);
+
+  function currentCoverage(applied = filters) {
+    return query.tooWide || covers(coverage, region) ? coverage : chooseCoverage(cache, region, applied);
+  }
 
   function focus(latitude: number, longitude: number) {
     setSelected(undefined);
@@ -85,13 +105,14 @@ export function StationDiscoveryScreen() {
           {filterCount > 0 && <ThemedText style={[styles.badge, { backgroundColor: colors.surface, color: colors.tint }]}>{filterCount}</ThemedText>}
         </Pressable>
       </View>
-      {(updating || query.tooWide || query.isError || searchError || gps.locationError || (ready && query.isSuccess && !stations.length)) &&
+      {(loading || query.tooWide || query.isError || searchError || gps.locationError || empty) &&
         <View style={[styles.notice, { backgroundColor: colors.surface }]}>
-          {updating && <ActivityIndicator color={colors.tint} />}
+          {loading && <ActivityIndicator color={colors.tint} />}
           <ThemedText style={styles.noticeText} accessibilityLiveRegion="polite">
             {searchError || gps.locationError || (query.tooWide ? 'Phóng to bản đồ để tải đầy đủ trạm trong vùng.'
-              : updating ? 'Đang cập nhật trạm…' : query.isError ? 'Không tải được trạm. Hãy thử lại.'
-                : query.data?.totalInViewport ? 'Không có trạm phù hợp bộ lọc.' : 'Không có trạm trong vùng bản đồ.')}
+              : loading ? (filterCount ? 'Đang tải kết quả theo bộ lọc…' : 'Đang tải trạm…')
+                : query.isError ? (stations.length ? 'Chưa tải được vùng mới. Đang giữ các trạm đã tải.' : 'Không tải được trạm. Hãy thử lại.')
+                : filterCount ? 'Không có trạm phù hợp bộ lọc.' : 'Không có trạm trong vùng bản đồ.')}
           </ThemedText>
           {query.isError && <Pressable style={styles.icon} accessibilityLabel="Thử lại" accessibilityRole="button" onPress={() => void query.refetch()}>
             <Ionicons name="refresh-outline" size={20} color={colors.tint} />
@@ -115,15 +136,18 @@ export function StationDiscoveryScreen() {
           <ThemedText numberOfLines={1}>{station.address}</ThemedText></View>
         <Ionicons name="chevron-forward" color={colors.icon} size={20} />
       </Pressable>}
-      <BaseButton label="Danh sách" icon="list-outline" style={styles.listButton} onPress={() => router.push({
-        pathname: '/station-list', params: { scope: JSON.stringify({ region, filters }), location: gps.location?.join(',') },
-      })} />
+      <BaseButton label="Danh sách" icon="list-outline" style={styles.listButton} onPress={() => {
+        const requested = currentCoverage();
+        setCoverage(requested);
+        router.push({ pathname: '/station-list',
+          params: { scope: JSON.stringify({ region, coverage: requested, filters }), location: gps.location?.join(',') } });
+      }} />
     </SafeAreaView>
     <DiscoverySheet title="Bộ lọc" tall visible={sheet} close={() => setSheet(false)}
-      reset={() => setDraft(defaultFilters)} apply={() => { setViewport(region); setFilters(draft); setSheet(false); }}>
+      reset={() => setDraft(defaultFilters)} apply={() => { setCoverage(currentCoverage(draft)); setFilters(draft); setSheet(false); }}>
       <View style={styles.group}><ThemedText type="defaultSemiBold">Loại phương tiện</ThemedText>
-        <View style={styles.chips}><DiscoveryChip label="VinFast" /><DiscoveryChip label="Ô tô điện khác" /></View>
-        <ThemedText>Chưa hỗ trợ bộ lọc tương thích phương tiện trong vùng bản đồ.</ThemedText>
+        <View style={styles.chips}>{entries(vehicleLabels).map(([id, label]) => <DiscoveryChip key={id} label={label}
+          selected={draft.vehicles.includes(id)} onPress={() => setDraft({ ...draft, vehicles: toggle(draft.vehicles, id) })} />)}</View>
       </View>
       <View style={styles.group}><ThemedText type="defaultSemiBold">Trạng thái trạm</ThemedText>
         <View style={styles.chips}>
@@ -133,8 +157,8 @@ export function StationDiscoveryScreen() {
         <View style={styles.chips}><DiscoveryChip label="24/7" selected={draft.always} onPress={() => setDraft({ ...draft, always: !draft.always })} /></View>
       </View>
       <View style={styles.group}><ThemedText type="defaultSemiBold">Cổng sạc và công suất</ThemedText>
-        <View style={styles.chips}>{['AC', 'DC 20–60 kW', 'DC 60–120 kW', 'DC 120–180 kW', 'DC > 180 kW'].map((label) => <DiscoveryChip key={label} label={label} />)}</View>
-        <ThemedText>Chưa hỗ trợ kết hợp nhiều dải công suất trong vùng bản đồ.</ThemedText>
+        <View style={styles.chips}>{entries(powerLabels).map(([id, label]) => <DiscoveryChip key={id} label={label}
+          selected={draft.powers.includes(id)} onPress={() => setDraft({ ...draft, powers: toggle(draft.powers, id) })} />)}</View>
       </View>
     </DiscoverySheet>
   </View>;

@@ -43,10 +43,16 @@ test('transfer details expose exact selectable values and omit missing bank fiel
   const component = path.resolve(__dirname, '../src/features/membership/components/TransferDetails.tsx');
   const view = new Module(component, module);
   const jsx = (type, props) => typeof type === 'function' ? type(props) : { type, ...props };
+  const currencyFile = path.resolve(__dirname, '../src/lib/formatVnd.ts');
+  const currency = new Module(currencyFile, module);
+  currency._compile(ts.transpileModule(readFileSync(currencyFile, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS },
+  }).outputText, currencyFile);
   view.require = (id) => {
     if (id === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'Fragment' };
     if (id === 'react-native') return { View: 'View' };
     if (id === '@/components/themed-text') return { ThemedText: 'Text' };
+    if (id === '@/src/lib/formatVnd') return currency.exports;
     assert.equal(id, '../constants');
     return { TRANSFER_COPY: {} };
   };
@@ -58,9 +64,9 @@ test('transfer details expose exact selectable values and omit missing bank fiel
   const fields = (payment) => view.exports.TransferDetails({ order: payment }).children
     .filter((child) => child?.type === 'View').map((child) => child.children[1]);
   assert.deepEqual(fields(order).map((field) => field.children),
-    ['970422', '001234', 'Fixture recipient', '10000', 'VIP001']);
+    ['970422', '001234', 'Fixture recipient', '10,000 VNĐ', 'VIP001']);
   assert.deepEqual(fields(order).filter((field) => field.selectable).map((field) => field.children),
-    ['001234', '10000', 'VIP001']);
+    ['001234', '10,000 VNĐ', 'VIP001']);
   assert.deepEqual(fields({ amount_vnd: 10000, description: 'VIP001' }).map((field) => field.children),
-    ['10000', 'VIP001']);
+    ['10,000 VNĐ', 'VIP001']);
 });

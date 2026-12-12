@@ -203,7 +203,7 @@ export function StationForm({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-semibold">{STATION_MEDIA_COPY.images}</h3>
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-muted">
               {STATION_MEDIA_COPY.primaryHint}
             </p>
           </div>

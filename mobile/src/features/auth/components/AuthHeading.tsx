@@ -12,7 +12,7 @@ export function AuthHeading({ title, description, icon, alignStart }: {
   const textAlign = alignStart ? 'left' : 'center';
   return (
     <View style={[styles.group, { alignItems: alignStart ? 'flex-start' : 'center' }]}>
-      <View style={[styles.mark, { backgroundColor: colors.success }]}>
+      <View style={[styles.mark, { backgroundColor: colors.success, borderColor: colors.tint + '44', borderWidth: 1 }]}>
         <Ionicons name={icon} size={32} color={colors.tint} />
       </View>
       <ThemedText type="title" accessibilityRole="header" style={{ textAlign }}>{title}</ThemedText>

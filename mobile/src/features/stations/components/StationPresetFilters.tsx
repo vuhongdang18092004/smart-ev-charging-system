@@ -10,8 +10,8 @@ const numeric = [
   ['radius_km', 'Bán kính (km)'],
   ['min_power_kw', 'Công suất tối thiểu (kW)'],
   ['max_power_kw', 'Công suất tối đa (kW)'],
-  ['min_price_per_kwh', 'Giá tối thiểu (đ/kWh)'],
-  ['max_price_per_kwh', 'Giá tối đa (đ/kWh)'],
+  ['min_price_per_kwh', 'Giá tối thiểu (VNĐ/kWh)'],
+  ['max_price_per_kwh', 'Giá tối đa (VNĐ/kWh)'],
 ] as const;
 
 export function StationPresetFilters({ criteria, onApply }: {

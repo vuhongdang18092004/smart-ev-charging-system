@@ -25,8 +25,10 @@ public class SecurityConfig {
     private static final String STATION_SUGGESTION = "/api/v1/suggestions/stations";
     private static final String SAVE_TRIP = "/api/v1/trips";
     private static final String PREVIEW_TRIP = "/api/v1/trips/preview";
+    private static final String TRIP_PROGRESS = "/api/v1/trips/progress";
     private static final String PAYOS_WEBHOOK = "/api/webhooks/payos";
     private static final String[] DRIVER_PAYMENTS = {"/api/membership/**", "/api/payments/**"};
+    private static final String STATION_CHAT = "/api/v1/station-chat/**";
     private static final String[] ADMIN_PAYMENTS = {"/api/admin/membership/**", "/api/admin/payments"};
     private static final String BLOG_MANAGEMENT = "/api/blog-posts/**";
     private static final String PUBLIC_BLOG = "/api/public/blog-posts/**";
@@ -55,6 +57,7 @@ public class SecurityConfig {
                                 "/api/auth/forgot-password", "/api/auth/reset-password").permitAll()
                         .requestMatchers(HttpMethod.POST, PAYOS_WEBHOOK).permitAll()
                         .requestMatchers(DRIVER_PAYMENTS).hasRole("DRIVER")
+                        .requestMatchers(STATION_CHAT).hasRole("DRIVER")
                         .requestMatchers(ADMIN_PAYMENTS).hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, PUBLIC_BLOG).permitAll()
                         .requestMatchers(HttpMethod.POST, BLOG_APPROVE, BLOG_REJECT).hasRole("ADMIN")
@@ -62,7 +65,7 @@ public class SecurityConfig {
                         .requestMatchers(BLOG_MANAGEMENT).hasAnyRole("ADMIN", "OPERATOR")
                         .requestMatchers("/api/auth/me").hasAnyRole("ADMIN", "OPERATOR", "DRIVER")
                         .requestMatchers(HttpMethod.POST, "/api/operators").denyAll()
-                        .requestMatchers(HttpMethod.POST, TRIP_SUGGESTION, STATION_SUGGESTION, SAVE_TRIP, PREVIEW_TRIP).hasRole("DRIVER")
+                        .requestMatchers(HttpMethod.POST, TRIP_SUGGESTION, STATION_SUGGESTION, SAVE_TRIP, PREVIEW_TRIP, TRIP_PROGRESS).hasRole("DRIVER")
                         .requestMatchers(HttpMethod.POST, "/api/feedback/images").hasRole("DRIVER")
                         .requestMatchers(HttpMethod.GET, "/api/stations/*/reviews/me").hasRole("DRIVER")
                         .requestMatchers(HttpMethod.POST, "/api/stations/*/reviews", "/api/stations/*/reports")
@@ -88,14 +91,14 @@ public class SecurityConfig {
         provider.setPasswordEncoder(PasswordEncoderFactories.createDelegatingPasswordEncoder());
 
         return base(http)
-                .securityMatcher(TRIP_SUGGESTION, STATION_SUGGESTION, SAVE_TRIP, PREVIEW_TRIP,
+                .securityMatcher(TRIP_SUGGESTION, STATION_SUGGESTION, SAVE_TRIP, PREVIEW_TRIP, TRIP_PROGRESS,
                         BLOG_MANAGEMENT, "/api/brands/**", "/api/vehicles-infor/**", "/api/user-vehicles/**", "/api/vehicle-options/**")
                 .authenticationManager(new ProviderManager(provider))
                 .authorizeHttpRequests(rules -> rules
                         .requestMatchers(HttpMethod.POST, BLOG_APPROVE, BLOG_REJECT).hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, BLOG_SUBMIT).hasRole("OPERATOR")
                         .requestMatchers(BLOG_MANAGEMENT, "/api/brands/**", "/api/vehicles-infor/**").hasAnyRole("ADMIN", "OPERATOR")
-                        .requestMatchers(HttpMethod.POST, TRIP_SUGGESTION, STATION_SUGGESTION, SAVE_TRIP, PREVIEW_TRIP)
+                        .requestMatchers(HttpMethod.POST, TRIP_SUGGESTION, STATION_SUGGESTION, SAVE_TRIP, PREVIEW_TRIP, TRIP_PROGRESS)
                                 .hasRole(DomainValues.DRIVER_AUTHORITY)
                         .requestMatchers("/api/user-vehicles/**").hasRole(DomainValues.DRIVER_AUTHORITY)
                         .requestMatchers(HttpMethod.GET, "/api/vehicle-options").hasRole(DomainValues.DRIVER_AUTHORITY)
@@ -109,6 +112,7 @@ public class SecurityConfig {
         return base(http).authorizeHttpRequests(rules -> rules
                 .requestMatchers(HttpMethod.POST, PAYOS_WEBHOOK).permitAll()
                 .requestMatchers(DRIVER_PAYMENTS).denyAll()
+                .requestMatchers(STATION_CHAT).denyAll()
                 .requestMatchers(ADMIN_PAYMENTS).denyAll()
                 .requestMatchers("/api/v1/favorites/**", "/api/v1/saved-trips").denyAll()
                 .requestMatchers(HttpMethod.GET, PUBLIC_BLOG).permitAll()

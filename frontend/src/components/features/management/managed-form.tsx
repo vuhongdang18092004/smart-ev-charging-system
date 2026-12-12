@@ -48,7 +48,7 @@ export function ManagedForm({
       {error && (
         <p
           role="alert"
-          className="rounded-lg bg-red-50 p-3 text-sm text-red-800"
+          className="rounded-xl border border-danger/30 bg-danger-soft p-3 text-sm text-danger-ink"
         >
           {error}
         </p>
@@ -57,7 +57,7 @@ export function ManagedForm({
         <BaseButton
           disabled={busy || disabled}
           type="submit"
-          className="bg-brand! text-white!"
+          variant="primary"
         >
           {busy ? COPY.saving : submitLabel}
         </BaseButton>

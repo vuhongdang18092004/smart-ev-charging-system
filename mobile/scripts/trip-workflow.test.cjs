@@ -105,6 +105,20 @@ test('suggest and preview do not call the save endpoint', async () => {
   assert.deepEqual(calls.at(-1), ['/v1/trips', { plan_id: 'preview' }]);
 });
 
+test('a single selected stop requests progress and preserves the remaining red route', async (context) => {
+  const { axiosClient } = mocks['@/src/lib/api/axiosClient'];
+  const input = { suggestion_id: 'suggestion', source: 'manual', stops: [{ station_id: 'a' }] };
+  const progress = {
+    reachable: [{ latitude: 10, longitude: 106 }, { latitude: 10, longitude: 107 }],
+    beyond_reserve: [{ latitude: 10, longitude: 107 }, { latitude: 10, longitude: 108 }],
+    remaining_range_km: 100, blocked_station: null, preview: null, stops: [],
+  };
+  const post = context.mock.method(axiosClient, 'post', async () => ({ data: { data: progress } }));
+  assert.deepEqual(await tripWorkflowService.progress(input), progress);
+  assert.equal(post.mock.callCount(), 1);
+  assert.deepEqual(post.mock.calls[0].arguments.slice(0, 2), ['/v1/trips/progress', input]);
+});
+
 test('a malformed HTTP success is a response validation error', async (context) => {
   const { axiosClient } = mocks['@/src/lib/api/axiosClient'];
   context.mock.method(axiosClient, 'post', async () => ({ status: 200, data: { success: true, data: {} } }));

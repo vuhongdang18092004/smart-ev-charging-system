@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { ThemedText } from '@/components/themed-text';
 import { BaseInput } from '@/src/components/base/BaseInput';
-import { DriverResults } from '@/src/components/base/DriverResults';
+import { DriverEmpty, DriverResults } from '@/src/components/base/DriverResults';
 import { DriverScreen } from '@/src/components/layout/DriverScreen';
 import { StationCard } from '@/src/features/stations/components/StationCard';
 import { stationService } from '@/src/features/stations/services/stationService';
@@ -60,7 +60,7 @@ function FavoriteStations({ ids, remove }: { ids: string[]; remove?: (id: string
   }, [ids]);
   const { resource, retry } = useApiResource(['favorite-stations', ids], load);
   const search = useMemo(() => keyword.trim().toLocaleLowerCase('vi-VN'), [keyword]);
-  if (!ids.length) return <ThemedText>Chưa lưu trạm nào.</ThemedText>;
+  if (!ids.length) return <DriverEmpty icon="heart-outline" message="Chưa lưu trạm nào." />;
   if (resource.status !== 'ready') return <DriverResults status={resource.status} retry={retry} />;
   const stations = resource.data.filter(({ station }) => !search ||
     [station?.name, station?.address].some((value) => value?.toLocaleLowerCase('vi-VN').includes(search)));
@@ -68,7 +68,7 @@ function FavoriteStations({ ids, remove }: { ids: string[]; remove?: (id: string
     <ThemedText type="defaultSemiBold">{ids.length} trạm đã lưu</ThemedText>
     <BaseInput label="Tìm trạm đã lưu" placeholder="Tìm theo tên hoặc địa chỉ" icon="search-outline"
       value={keyword} onChangeText={setKeyword} hideLabel />
-    {!stations.length && <ThemedText>Không tìm thấy trạm đã lưu phù hợp.</ThemedText>}
+    {!stations.length && <DriverEmpty icon="search-outline" message="Không tìm thấy trạm đã lưu phù hợp." />}
     {stations.map(({ station, id }) => station ? <StationCard key={id} station={station}
       onRemove={remove ? () => remove(id) : undefined} /> : <ThemedText key={id} onPress={remove ? () => remove(id) : undefined}>
         Trạm không còn khả dụng. {remove ? 'Chạm để bỏ lưu.' : ''}

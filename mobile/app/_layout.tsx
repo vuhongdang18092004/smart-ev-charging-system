@@ -15,6 +15,7 @@ import { DRIVER_COPY } from '@/src/constants/driverCopy';
 import { AuthStatusScreen } from '@/src/features/auth/screens/AuthStatusScreen';
 import { VEHICLE_COPY } from '@/src/features/vehicles/constants';
 import { AuthProvider, useAuth } from '@/src/providers/AuthProvider';
+import { AppThemeProvider } from '@/src/providers/ThemeProvider';
 import { describeApiError } from '@/src/lib/api/apiError';
 import { createDevLogger, isDevelopmentLogging } from '@/src/lib/logging/devLogger';
 
@@ -64,6 +65,7 @@ function RootNavigator() {
               <Stack.Screen name="stations/[id]" options={{ title: DRIVER_COPY.stationDetail }} />
               <Stack.Screen name="news/[slug]" options={{ title: DRIVER_COPY.article }} />
               <Stack.Screen name="saved-trips" options={{ title: "Hành trình đã lưu" }} />
+              <Stack.Screen name="trip-suggestion-results" options={{ title: 'Kết quả gợi ý' }} />
               <Stack.Screen name="favorites" options={{ title: 'Trạm sạc yêu thích' }} />
               <Stack.Screen name="station-list" options={{ headerShown: false }} />
               <Stack.Screen name="station-map" options={{ title: 'Bản đồ trạm sạc' }} />
@@ -75,7 +77,7 @@ function RootNavigator() {
           </Stack>
         )}
       </SessionQueries>
-      <StatusBar style="auto" />
+      <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
     </ThemeProvider>
   );
 }
@@ -83,5 +85,11 @@ function RootNavigator() {
 export default function RootLayout() {
   const [fontsLoaded, fontsError] = useFonts({ Inter_400Regular, Inter_600SemiBold, Inter_700Bold });
   if (!fontsLoaded && !fontsError) return null;
-  return <AuthProvider><RootNavigator /></AuthProvider>;
+  return (
+    <AppThemeProvider>
+      <AuthProvider>
+        <RootNavigator />
+      </AuthProvider>
+    </AppThemeProvider>
+  );
 }

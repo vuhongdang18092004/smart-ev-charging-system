@@ -5,6 +5,7 @@ import { ThemedText } from '@/components/themed-text';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { BaseButton } from '@/src/components/base/BaseButton';
+import { ThemeSegmentedControl } from '@/src/components/base/ThemeSwitcher';
 import { DriverCard, DriverScreen } from '@/src/components/layout/DriverScreen';
 import { AUTH_COPY } from '@/src/constants/authCopy';
 import { radius, sizing, spacing } from '@/src/constants/theme';
@@ -20,28 +21,39 @@ export function ProfileScreen() {
   const { busy, error, submit } = useAuthForm();
   if (state.status !== 'authenticated') return null;
   return (
-    <DriverScreen title="Tài khoản của tôi" description="Quản lý xe và tài khoản cá nhân">
+    <DriverScreen title="Tài khoản của tôi" description="Quản lý xe, tiện ích và giao diện ứng dụng">
       <DriverCard tone="success">
         <View style={styles.identity}>
           <View style={[styles.avatar, { backgroundColor: colors.tint }]}>
-            <Ionicons name="person-outline" size={sizing.icon} color={colors.onTint} />
+            <ThemedText type="subtitle" style={{ color: colors.onTint }}>
+              {state.user.name.slice(0, 1).toUpperCase()}
+            </ThemedText>
           </View>
           <View style={styles.name}>
             <ThemedText type="subtitle">{state.user.name}</ThemedText>
-            <ThemedText>{state.user.email}</ThemedText>
+            <ThemedText style={{ color: colors.icon }}>{state.user.email}</ThemedText>
           </View>
         </View>
       </DriverCard>
+
       <MembershipCard />
-      <ThemedText type="defaultSemiBold">Quản lý tài khoản và xe điện</ThemedText>
+
       <DriverCard>
-        <BaseButton label="Quản lý xe" icon="car-sport-outline" secondary onPress={() => router.push(VEHICLES_ROUTE)} />
+        <View style={styles.sectionHeader}>
+          <Ionicons name="color-palette-outline" size={sizing.icon} color={colors.tint} />
+          <ThemedText type="defaultSemiBold">Giao diện hiển thị</ThemedText>
+        </View>
+        <ThemeSegmentedControl />
       </DriverCard>
-      <ThemedText type="defaultSemiBold">Tiện ích</ThemedText>
+
       <DriverCard>
+        <ThemedText type="defaultSemiBold">Quản lý và tiện ích</ThemedText>
+        <BaseButton label="Quản lý xe điện" icon="car-sport-outline" secondary onPress={() => router.push(VEHICLES_ROUTE)} />
+        <BaseButton label="Hành trình đã lưu" icon="trail-sign-outline" secondary onPress={() => router.push('/saved-trips')} />
         <BaseButton label="Trạm sạc yêu thích" icon="heart-outline" secondary onPress={() => router.push('/favorites')} />
       </DriverCard>
-      {!!error && <ThemedText accessibilityRole="alert">{error}</ThemedText>}
+
+      {!!error && <ThemedText accessibilityRole="alert" style={{ color: colors.danger }}>{error}</ThemedText>}
       <BaseButton disabled={busy} label={busy ? AUTH_COPY.submitting : 'Đăng xuất tài khoản'} destructive icon="log-out-outline"
         onPress={() => void submit(logout)} />
     </DriverScreen>
@@ -50,5 +62,6 @@ export function ProfileScreen() {
 const styles = StyleSheet.create({
   identity: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   avatar: { width: sizing.touch, height: sizing.touch, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
-  name: { flex: 1 },
+  name: { flex: 1, gap: 2 },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.xs },
 });

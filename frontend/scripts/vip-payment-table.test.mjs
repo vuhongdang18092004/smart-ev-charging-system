@@ -20,6 +20,7 @@ function load(file, dependencies = {}) {
 }
 
 const constants = load("constants/vip.ts");
+const currency = load("lib/format-vnd.ts");
 const el = React.createElement;
 
 test("renders Driver identity, all SMTP states and missing legacy details", () => {
@@ -36,8 +37,10 @@ test("renders Driver identity, all SMTP states and missing legacy details", () =
   const { PaymentTable } = load("components/features/vip/payment-table.tsx", {
     react: { useState: () => [states.shift(), () => {}], useEffect() {} },
     "@/constants/vip": constants,
+    "@/lib/format-vnd": currency,
     "@/schemas/vip": {},
     "@/services/vip-service": {},
+    "@/components/features/management/section-heading": { SectionHeading: ({ title }) => el("h1", null, title) },
     "@/components/base/base-button": { BaseButton: ({ children }) => el("button", null, children) },
     "@/components/base/base-modal": { BaseModal: ({ children }) => el("aside", null, children) },
     "@/components/base/base-pagination": {
@@ -54,7 +57,7 @@ test("renders Driver identity, all SMTP states and missing legacy details", () =
     },
   });
   const html = renderToStaticMarkup(el(PaymentTable));
-  for (const expected of ["Tài xế kiểm thử", "driver@example.test", "—", "1/2",
+  for (const expected of ["Tài xế kiểm thử", "driver@example.test", "—", "1/2", "10,000 VNĐ",
     ...Object.values(constants.EMAIL_STATUS_LABELS)]) assert.ok(html.includes(expected), expected);
 });
 

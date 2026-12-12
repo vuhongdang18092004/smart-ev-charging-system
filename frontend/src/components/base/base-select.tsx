@@ -18,8 +18,8 @@ export function BaseSelect({
   const errorId = `${selectId}-error`;
 
   return (
-    <div className="grid gap-1">
-      <label htmlFor={selectId} className="text-sm font-medium">
+    <div className="grid gap-1.5">
+      <label htmlFor={selectId} className="text-sm font-medium text-ink">
         {label}
       </label>
       <select
@@ -29,7 +29,9 @@ export function BaseSelect({
         aria-describedby={
           error ? [describedBy, errorId].filter(Boolean).join(" ") : describedBy
         }
-        className={`rounded-md border border-current/30 bg-background px-3 py-2 ${className}`}
+        className={`w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-ink shadow-2xs transition focus:border-brand focus:outline-none focus:ring-3 focus:ring-brand/15 disabled:cursor-not-allowed disabled:opacity-60 ${
+          error ? "border-danger focus:border-danger focus:ring-danger/15" : ""
+        } ${className}`}
       >
         {options.map(({ value, label, disabled }) => (
           <option key={value} value={value} disabled={disabled}>
@@ -38,7 +40,7 @@ export function BaseSelect({
         ))}
       </select>
       {error && (
-        <p id={errorId} className="text-sm text-red-600 dark:text-red-400">
+        <p id={errorId} className="text-xs font-medium text-danger-ink">
           {error}
         </p>
       )}

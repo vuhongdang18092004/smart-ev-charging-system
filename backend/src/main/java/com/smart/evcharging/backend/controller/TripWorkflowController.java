@@ -34,4 +34,9 @@ public class TripWorkflowController extends BaseController {
     public ResponseEntity<ApiResponse<Saved>> save(Principal driver, @Valid @RequestBody TripPlanRequest.Save request) {
         return ResponseEntity.status(201).body(ApiResponse.success(trips.save(driver.getName(), request.planId())));
     }
+
+    @PostMapping("/trips/progress")
+    public ResponseEntity<ApiResponse<Progress>> progress(Principal driver, @Valid @RequestBody TripPlanRequest.Progress request) {
+        return ok(trips.progress(driver.getName(), request));
+    }
 }

@@ -77,7 +77,7 @@ export function OperatorsPage() {
               {row && (
                 <p
                   id="operator-password-hint"
-                  className="text-sm text-slate-600"
+                  className="text-sm text-muted"
                 >
                   {COPY.optionalPassword}
                 </p>

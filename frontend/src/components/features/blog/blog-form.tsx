@@ -61,13 +61,13 @@ export function BlogForm({ admin, post, onSuccess }: BlogFormProps) {
         defaultValue={post?.thumbnail_url ?? ""}
         maxLength={BLOG_LIMITS.thumbnail}
       />
-      <label className="grid gap-1 text-sm font-medium">
+      <label className="grid gap-1.5 text-sm font-medium text-ink">
         {BLOG_COPY.content}
         <textarea
           name="content"
           required
           defaultValue={post?.content ?? ""}
-          className="min-h-64 rounded-md border border-current/30 bg-background px-3 py-2 font-normal"
+          className="min-h-64 w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm font-normal text-ink placeholder:text-muted shadow-2xs transition focus:border-brand focus:outline-none focus:ring-3 focus:ring-brand/15"
         />
       </label>
       {statuses.length > 1 && (

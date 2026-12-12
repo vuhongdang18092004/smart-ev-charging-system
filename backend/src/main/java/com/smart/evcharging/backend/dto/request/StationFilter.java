@@ -23,22 +23,36 @@ public record StationFilter(
         Boolean minPriceExclusive, Boolean maxPriceExclusive, Boolean availableConnectorOnly,
         @DecimalMin("-90") @DecimalMax("90") Double latitude,
         @DecimalMin("-180") @DecimalMax("180") Double longitude,
-        @DecimalMin("0.1") @DecimalMax("50") Double radiusKm
+        @DecimalMin("0.1") @DecimalMax("50") Double radiusKm,
+        @DecimalMin("-90") @DecimalMax("90") Double south,
+        @DecimalMin("-90") @DecimalMax("90") Double north,
+        @DecimalMin("-180") @DecimalMax("180") Double west,
+        @DecimalMin("-180") @DecimalMax("180") Double east,
+        Boolean alwaysOpen,
+        @Size(max = 2) List<@NotNull VehicleCategory> vehicleCategories,
+        @Size(max = 5) List<@NotNull PowerCategory> powerCategories
 ) {
+    public enum VehicleCategory { VINFAST, OTHER_EV }
+    public enum PowerCategory { AC, DC_20_60, DC_60_120, DC_120_180, DC_ABOVE_180 }
+
     public StationFilter withLocation(Double lat, Double lng, Double radius) {
         return new StationFilter(keyword, operatorId, status, locationType, parkingFeeType, area, operatorIds, brandIds,
                 connectorTypeIds, statuses, minPowerKw, maxPowerKw, minPricePerKwh, maxPricePerKwh, minPriceExclusive,
-                maxPriceExclusive, availableConnectorOnly, lat, lng, radius);
+                maxPriceExclusive, availableConnectorOnly, lat, lng, radius,
+                south, north, west, east, alwaysOpen, vehicleCategories, powerCategories);
     }
 
     public StationFilter(String keyword, UUID operatorId, String status, String locationType, String parkingFeeType) {
         this(keyword, operatorId, status, locationType, parkingFeeType, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null);
     }
 
     public boolean advanced() {
         return area != null || operatorIds != null || brandIds != null || connectorTypeIds != null || statuses != null
                 || minPowerKw != null || maxPowerKw != null || minPricePerKwh != null || maxPricePerKwh != null
-                || Boolean.TRUE.equals(availableConnectorOnly) || latitude != null || longitude != null || radiusKm != null;
+                || Boolean.TRUE.equals(availableConnectorOnly) || latitude != null || longitude != null || radiusKm != null
+                || south != null || north != null || west != null || east != null || alwaysOpen != null
+                || vehicleCategories != null || powerCategories != null;
     }
 }

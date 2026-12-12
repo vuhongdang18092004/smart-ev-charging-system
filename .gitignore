@@ -144,3 +144,6 @@ vite.config.ts.timestamp-*
 
 # Local PostgreSQL backups and restore verification reports
 /.chargeops-backups/
+
+# Local reference thesis PDF (not tracked in git)
+/docs/do-an-tot-nghiep-red-star-center.pdf

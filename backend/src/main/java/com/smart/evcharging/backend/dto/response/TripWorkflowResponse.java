@@ -10,6 +10,8 @@ public final class TripWorkflowResponse {
     private TripWorkflowResponse() {}
 
     public record Suggestion(UUID suggestionId, StationSuggestionResponse result) {}
+    public record Progress(List<Point> reachable, List<Point> beyondReserve, double remainingRangeKm,
+            String blockedStation, List<Stop> stops, Preview preview) {}
     public record Preview(UUID planId, Source source, List<Point> polyline, double distanceKm, double drivingMinutes,
             double chargingMinutes, double estimatedMinutes, double energyKwh, BigDecimal costVnd,
             double destinationSoc, List<Stop> stops) {}

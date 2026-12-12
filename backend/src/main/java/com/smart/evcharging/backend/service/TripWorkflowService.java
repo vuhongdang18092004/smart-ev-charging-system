@@ -9,5 +9,6 @@ import java.util.UUID;
 public interface TripWorkflowService {
     Suggestion suggest(String email, StationSuggestionRequest request, Locale locale);
     Preview preview(String email, TripPlanRequest request);
+    Progress progress(String email, TripPlanRequest.Progress request);
     Saved save(String email, UUID planId);
 }

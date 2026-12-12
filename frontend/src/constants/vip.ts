@@ -29,7 +29,6 @@ export const VIP_COPY = {
   expires: "Hết hạn lúc", fulfillment: "Kích hoạt VIP", pending: "Chưa kích hoạt",
   method: "Phương thức", vietqr: "VietQR - PayOS", unavailable: "—",
 };
-export const vnd = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" });
 export const paymentDate = new Intl.DateTimeFormat("vi-VN", {
   dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh",
 });

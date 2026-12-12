@@ -1,5 +1,6 @@
-import { useSyncExternalStore } from 'react';
+import { useContext, useSyncExternalStore } from 'react';
 import { useColorScheme as useRNColorScheme } from 'react-native';
+import { ThemeContext } from '@/src/providers/ThemeProvider';
 
 const subscribe = () => () => {};
 
@@ -8,8 +9,10 @@ const subscribe = () => () => {};
  */
 export function useColorScheme() {
   const hasHydrated = useSyncExternalStore(subscribe, () => true, () => false);
+  const ctx = useContext(ThemeContext);
   const colorScheme = useRNColorScheme();
 
+  if (ctx) return ctx.colorScheme;
   if (hasHydrated) {
     return colorScheme === 'dark' ? 'dark' : 'light';
   }

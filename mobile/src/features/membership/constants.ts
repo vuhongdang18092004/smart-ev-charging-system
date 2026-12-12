@@ -5,7 +5,6 @@ export const statuses: Record<PaymentStatus, string> = {
   CANCELLED: 'Đã hủy', EXPIRED: 'Hết hạn', FAILED: 'Thất bại', REVIEW_REQUIRED: 'Cần đối soát',
 };
 
-export const money = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
 const date = new Intl.DateTimeFormat('vi-VN', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh',
 });
@@ -21,7 +20,7 @@ export const TRANSFER_COPY = {
   bankBin: 'Mã ngân hàng (BIN)',
   accountNumber: 'Số tài khoản nhận',
   accountName: 'Chủ tài khoản nhận',
-  amount: 'Số tiền chuyển (VNĐ)',
+  amount: 'Số tiền chuyển',
   description: 'Nội dung chuyển khoản',
   hint: 'Nhấn giữ số tài khoản, số tiền hoặc nội dung chuyển khoản rồi chọn Sao chép.',
 };

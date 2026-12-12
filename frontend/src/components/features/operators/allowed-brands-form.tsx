@@ -34,7 +34,7 @@ export function AllowedBrandsForm({
   if (!resource.data) return <ResourceFeedback {...resource} />;
   const { brands, selected } = resource.data;
   if (!brands.length)
-    return <p className="text-sm text-slate-600">{COPY.noBrandsAvailable}</p>;
+    return <p className="text-sm text-muted">{COPY.noBrandsAvailable}</p>;
 
   return (
     <ManagedForm

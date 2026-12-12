@@ -124,4 +124,8 @@ Theme Stitch là **light, Inter, Round Eight**, custom seed #0F9D58, semantic pr
 - [Home](../mobile/src/features/profile/screens/DriverHomeScreen.tsx), [Station Search](../mobile/src/features/stations/screens/StationSearchScreen.tsx), [Station Filter](../mobile/src/features/stations/components/StationFilterSheet.tsx), [Station Card](../mobile/src/features/stations/components/StationCard.tsx), [Station Detail](../mobile/src/features/stations/screens/StationDetailsScreen.tsx).
 - [Native Map Canvas](../mobile/src/features/maps/components/StationMapCanvas.native.tsx), [Map Screen](../mobile/src/features/maps/screens/StationMapScreen.tsx), [TripSetupForm](../mobile/src/features/trips/components/TripSetupForm.tsx), [SavedTripsScreen](../mobile/src/features/trips/screens/SavedTripsScreen.tsx), [VehiclesScreen](../mobile/src/features/vehicles/screens/VehiclesScreen.tsx).
 
-Dừng tại audit để Developer review, chưa thiết kế lại hoặc sửa source.
+## 11. Đồng bộ giao diện sau audit
+
+- Web dùng bộ token sáng/tối của Antigravity. Nút chính và marker dùng màu chữ theo nền. Màn hình VIP và thanh toán dùng chung tiêu đề quản trị. Modal, chi tiết giao dịch và sidebar thích ứng với vùng hiển thị hẹp.
+- Mobile giữ bộ màu và bộ chọn giao diện sáng, tối hoặc theo hệ thống. Yêu thích, hành trình đã lưu và lịch sử thanh toán dùng chung cách hiển thị khi chưa có dữ liệu. Màn hình AI sử dụng nhãn tập trung và cho phép xuống dòng ở cụm nút. Màn hình thanh toán dùng vùng an toàn theo header điều hướng.
+- Khi duyệt trực quan, đối chiếu cả hai chế độ màu, chiều cao màn hình thấp, cỡ chữ lớn, danh sách rỗng và thao tác đóng modal. Các mục audit trước đó mô tả trạng thái tại thời điểm khảo sát.

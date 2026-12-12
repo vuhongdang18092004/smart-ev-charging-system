@@ -32,12 +32,12 @@ export function WebSessionRenew() {
 
   return (
     <main className="management-workspace grid min-h-screen place-items-center bg-workspace p-4 text-ink">
-      <section className="grid max-w-md gap-3 rounded-2xl border border-line bg-white p-6">
-        <p role={failed ? "alert" : "status"}>
+      <section className="grid w-full max-w-md gap-3 rounded-2xl border border-line bg-surface p-6 shadow-sm">
+        <p role={failed ? "alert" : "status"} className="text-sm text-ink">
           {failed ? WEB_AUTH_COPY.renewFailed : WEB_AUTH_COPY.renewing}
         </p>
         {failed && (
-          <Link className="text-brand underline" href={WEB_AUTH_ROUTES.login}>
+          <Link className="text-sm font-medium text-brand-ink underline" href={WEB_AUTH_ROUTES.login}>
             {COPY.signIn}
           </Link>
         )}

@@ -29,15 +29,19 @@ export function BaseModal({
         event.preventDefault();
         onClose();
       }}
-      className={`m-auto max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-xl bg-background p-6 text-foreground shadow-lg backdrop:bg-black/50 ${wide ? "max-w-4xl" : "max-w-lg"}`}
+      className={`m-auto max-h-[90dvh] w-[calc(100%-2rem)] flex-col overflow-hidden rounded-2xl border border-line bg-surface p-0 text-ink shadow-2xl open:flex backdrop:bg-slate-950/60 backdrop:backdrop-blur-xs ${wide ? "max-w-4xl" : "max-w-lg"}`}
     >
-      <header className="mb-4 flex items-center justify-between gap-4">
-        <h2 id={titleId} className="text-lg font-semibold">
+      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line bg-surface px-4 py-4 sm:px-6">
+        <h2 id={titleId} className="min-w-0 text-lg font-semibold tracking-tight text-ink [overflow-wrap:anywhere]">
           {title}
         </h2>
-        <BaseButton onClick={onClose}>{UI_LABELS.close}</BaseButton>
+        <BaseButton size="sm" variant="secondary" className="shrink-0" onClick={onClose}>
+          {UI_LABELS.close}
+        </BaseButton>
       </header>
-      {children}
+      <div className="min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6">
+        {children}
+      </div>
     </dialog>
   );
 }

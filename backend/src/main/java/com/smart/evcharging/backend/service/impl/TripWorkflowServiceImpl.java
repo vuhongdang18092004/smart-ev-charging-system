@@ -52,6 +52,23 @@ public class TripWorkflowServiceImpl implements TripWorkflowService {
     public Preview preview(String email, TripPlanRequest request) {
         Computation computation = computations.owned(request.suggestionId(), email);
         validatePreview(computation.result(), request);
+        return calculatePlan(email, request, computation, false).preview();
+    }
+
+    @Override
+    public Progress progress(String email, TripPlanRequest.Progress request) {
+        Computation computation = computations.owned(request.suggestionId(), email);
+        if (request.source() != Source.manual
+                || computation.result().mode() != StationSuggestionResponse.Mode.MULTI_STOP_REQUIRED
+                || request.stops().stream().map(TripPlanRequest.ProgressStop::stationId).distinct().count() != request.stops().size()) {
+            throw invalid();
+        }
+        var stops = request.stops().stream()
+                .map(stop -> new TripPlanRequest.Stop(stop.stationId(), stop.connectorId())).toList();
+        return calculatePlan(email, new TripPlanRequest(request.suggestionId(), request.source(), stops), computation, true);
+    }
+
+    private Progress calculatePlan(String email, TripPlanRequest request, Computation computation, boolean allowPartial) {
         Trip input = computation.input();
         Energy energy = RangeCalculator.calculate(input, settings);
         Point previous = input.origin();
@@ -61,13 +78,25 @@ public class TripWorkflowServiceImpl implements TripWorkflowService {
         List<Stop> stops = new ArrayList<>();
         List<Point> geometry = new ArrayList<>();
         for (var selected : request.stops()) {
-            Port port = stations.ports(input, new Bounds(-90, 90, -180, 180), selected.connectorId()).stream()
-                    .filter(p -> p.stationId().equals(selected.stationId())).findFirst().orElseThrow(TripWorkflowServiceImpl::invalid);
-            Route leg = map.route(previous, port.point());
+            List<Port> ports = stations.portsAtStation(input, selected.stationId(), selected.connectorId());
+            if (ports.isEmpty()) throw invalid();
+            Port station = ports.getFirst();
+            Route leg = map.route(previous, station.point());
+            if (allowPartial && !withinReserve(energy, soc, leg.distanceKm())) {
+                return partial(energy, soc, leg, geometry, stops, station.stationName());
+            }
             double arrival = checkedArrival(energy, soc, leg.distanceKm());
             double departure = Math.max(arrival, energy.targetSoc());
-            var charge = FeasibilityChecker.charge(input, energy, port, new FeasibilityChecker.Soc(arrival, departure, null));
-            if (charge.effectivePower() == null || charge.cost() == null) throw invalid();
+            var stationSoc = new FeasibilityChecker.Soc(arrival, departure, null);
+            var selectedPort = ports.stream()
+                    .map(port -> new PortCharge(port, FeasibilityChecker.charge(input, energy, port, stationSoc)))
+                    .filter(option -> option.charge().effectivePower() != null && option.charge().cost() != null)
+                    .min(Comparator.<PortCharge, Boolean>comparing(option -> !"available".equals(option.port().connectorStatus()))
+                            .thenComparing(option -> option.charge().effectivePower(), Comparator.reverseOrder())
+                            .thenComparing(option -> option.port().connectorId()))
+                    .orElseThrow(TripWorkflowServiceImpl::invalid);
+            var port = selectedPort.port();
+            var charge = selectedPort.charge();
             stops.add(new Stop(port.stationId(), port.connectorId(), port.stationName(), leg.distanceKm(), leg.minutes(),
                     arrival, departure, charge.energy(), charge.effectivePower(), charge.minutes(), port.price(), charge.cost()));
             distance += leg.distanceKm();
@@ -80,6 +109,10 @@ public class TripWorkflowServiceImpl implements TripWorkflowService {
             soc = departure;
         }
         Route last = map.route(previous, input.destination());
+        double remainingRange = remainingRange(energy, soc);
+        if (allowPartial && !withinReserve(energy, soc, last.distanceKm())) {
+            return partial(energy, soc, last, geometry, stops, null);
+        }
         double destinationSoc = checkedArrival(energy, soc, last.distanceKm());
         distance += last.distanceKm();
         driving += last.minutes();
@@ -88,7 +121,26 @@ public class TripWorkflowServiceImpl implements TripWorkflowService {
         var preview = new Preview(id, request.source(), List.copyOf(geometry), distance, driving, charging,
                 driving + charging, charged, cost, destinationSoc, List.copyOf(stops));
         previews.put(id, email, new SaveCandidate(computation, preview));
-        return preview;
+        return new Progress(preview.polyline(), List.of(), remainingRange, null, preview.stops(), preview);
+    }
+
+    private record PortCharge(Port port, FeasibilityChecker.Charging charge) {}
+
+    private static Progress partial(Energy energy, double soc, Route leg, List<Point> geometry,
+            List<Stop> stops, String blockedStation) {
+        double range = remainingRange(energy, soc);
+        Projection split = new CorridorFilter(leg).reservePoint(range);
+        var reachable = new ArrayList<>(geometry);
+        reachable.addAll(leg.points().subList(0, split.segmentIndex() + 1));
+        reachable.add(split.point());
+        var beyond = new ArrayList<Point>();
+        beyond.add(split.point());
+        beyond.addAll(leg.points().subList(split.segmentIndex() + 1, leg.points().size()));
+        return new Progress(List.copyOf(reachable), List.copyOf(beyond), range, blockedStation, List.copyOf(stops), null);
+    }
+
+    private static double remainingRange(Energy energy, double soc) {
+        return Math.max(0, (soc - energy.reserveSoc()) * energy.battery() / energy.consumption());
     }
 
     @Override
@@ -111,10 +163,13 @@ public class TripWorkflowServiceImpl implements TripWorkflowService {
     }
 
     private double checkedArrival(Energy energy, double start, double distance) {
-        double arrival = energy.socAfter(start, distance);
+        if (!withinReserve(energy, start, distance)) throw invalid();
+        return Math.max(0, energy.socAfter(start, distance));
+    }
+
+    private boolean withinReserve(Energy energy, double start, double distance) {
         double tolerance = settings.distanceToleranceKm() * energy.consumption() / energy.battery();
-        if (arrival + tolerance < energy.reserveSoc()) throw invalid();
-        return Math.max(0, arrival);
+        return energy.socAfter(start, distance) + tolerance >= energy.reserveSoc();
     }
 
     private static void validatePreview(StationSuggestionResponse result, TripPlanRequest request) {

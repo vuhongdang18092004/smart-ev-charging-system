@@ -34,9 +34,9 @@ export interface ResourceFeedbackProps {
 }
 export interface SectionHeadingProps {
   title: string;
-  description: string;
-  action: string;
-  onAction: () => void;
+  description?: string;
+  action?: string;
+  onAction?: () => void;
   disabled?: boolean;
 }
 export interface CatalogPageProps<Row> {

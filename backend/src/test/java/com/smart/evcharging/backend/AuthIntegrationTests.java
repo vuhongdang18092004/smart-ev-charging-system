@@ -3,11 +3,14 @@ package com.smart.evcharging.backend;
 import com.smart.evcharging.backend.common.exception.CustomBusinessException;
 import com.smart.evcharging.backend.common.exception.AuthDeliveryException;
 import com.smart.evcharging.backend.dto.request.AuthRequests.*;
+import com.smart.evcharging.backend.dto.request.StationChatRequest;
 import com.smart.evcharging.backend.dto.response.AuthSessionResponse;
 import com.smart.evcharging.backend.service.AuthService;
+import com.smart.evcharging.backend.service.StationChatInterpreter;
 import com.smart.evcharging.backend.service.suggestion.VietMapClient;
 import com.smart.evcharging.backend.service.suggestion.SuggestionData.*;
 import java.util.List;
+import java.util.Set;
 import java.net.URI;
 import java.net.http.*;
 import java.util.UUID;
@@ -34,6 +37,7 @@ class AuthIntegrationTests {
     @Autowired AuthService auth;
     @MockitoBean JavaMailSender mail;
     @MockitoBean VietMapClient vietMap;
+    @MockitoBean StationChatInterpreter stationChat;
     @Autowired JdbcClient jdbc;
     @Value("${spring.datasource.url}") String jdbcUrl;
     @Value("${spring.datasource.username}") String jdbcUser;
@@ -69,6 +73,78 @@ class AuthIntegrationTests {
         AuthSessionResponse independent = auth.login(new Login(email, password, "mobile"));
         auth.logout(new Refresh(independent.refreshToken(), "mobile"));
         assertEquals(401, get("/api/auth/me", independent.accessToken()));
+    }
+
+    @Test
+    void loginRejectsWrongPasswordForVerifiedDriver() throws Exception {
+        var driver = fixtureSession("driver");
+        String body = """
+                {"email":"%s","password":"wrong-fixture-password","client":"mobile"}
+                """.formatted(driver.user().email());
+
+        assertEquals(401, request("/api/auth/login", "POST", body, null));
+        assertBusinessCode("error.invalid-credentials",
+                () -> auth.login(new Login(driver.user().email(), "wrong-fixture-password", "mobile")));
+    }
+
+    @Test
+    void driverSearchesStationByKeywordAndReadsItsDetails() throws Exception {
+        var driver = fixtureSession("driver");
+        UUID operator = fixtureSession("operator").user().id();
+        UUID matching = station(operator);
+        UUID unrelated = station(operator);
+        String keyword = "Station" + UUID.randomUUID().toString().substring(0, 8);
+        jdbc.sql("update stations set name=?, price_per_kwh=3500 where id=?").params(keyword, matching).update();
+        UUID type = connectorType("DC");
+        jdbc.sql("insert into connectors(station_id,connector_type_id,power_kw,code) values(?,?,60,'SEARCH-01')")
+                .params(matching, type).update();
+        var json = new tools.jackson.databind.json.JsonMapper();
+        String token = driver.accessToken();
+
+        var results = json.readTree(responseBody("/api/stations?keyword=" + keyword, token)).path("data").path("content");
+        assertEquals(List.of(matching.toString()), results.valueStream().map(row -> row.path("id").asText()).toList());
+        assertFalse(results.valueStream().anyMatch(row -> unrelated.toString().equals(row.path("id").asText())));
+        var detail = json.readTree(responseBody("/api/stations/" + matching, token)).path("data");
+        assertEquals(matching.toString(), detail.path("station").path("id").asText());
+        assertEquals(keyword, detail.path("station").path("name").asText());
+        assertEquals("Fixture", detail.path("station").path("address").asText());
+        assertEquals(3500, detail.path("station").path("price_per_kwh").asInt());
+        var connector = detail.path("connectors").get(0);
+        assertEquals("SEARCH-01", connector.path("code").asText());
+        assertEquals(60, connector.path("power_kw").asInt());
+    }
+
+    @Test
+    void driverAddsFavoriteOnceAndOtherDriversCannotSeeIt() throws Exception {
+        var driver = fixtureSession("driver");
+        var other = fixtureSession("driver");
+        UUID stationId = station(fixtureSession("operator").user().id());
+        String collection = "/api/v1/favorites";
+        String resource = collection + "/" + stationId;
+        var json = new tools.jackson.databind.json.JsonMapper();
+
+        assertEquals(204, request(resource, "PUT", "", driver.accessToken()));
+        assertEquals(204, request(resource, "PUT", "", driver.accessToken()));
+        var favorites = json.readTree(responseBody(collection, driver.accessToken())).path("data");
+        assertEquals(List.of(stationId.toString()), favorites.valueStream().map(row -> row.path("id").asText()).toList());
+        assertEquals(0, json.readTree(responseBody(collection, other.accessToken())).path("data").size());
+    }
+
+    @Test
+    void operatorCannotAddDuplicateConnectorCodeToSameStation() throws Exception {
+        var operator = fixtureSession("operator");
+        jdbc.sql("insert into operator_profiles(user_id, access_type) values(?,'open_to_all')")
+                .param(operator.user().id()).update();
+        UUID stationId = station(operator.user().id());
+        String body = """
+                {"connector_type_id":"%s","power_kw":60,"code":"FIXTURE-01"}
+                """.formatted(connectorType("DC"));
+        String path = "/api/stations/" + stationId + "/connectors";
+
+        assertEquals(201, request(path, "POST", body, operator.accessToken()));
+        assertEquals(409, request(path, "POST", body, operator.accessToken()));
+        assertEquals(1L, jdbc.sql("select count(*) from connectors where station_id=? and code=?")
+                .params(stationId, "FIXTURE-01").query(Long.class).single());
     }
 
     @Test
@@ -398,6 +474,38 @@ class AuthIntegrationTests {
                 {"suggestion_id":"%s","source":"manual","stops":[{"station_id":"%s","connector_id":"%s"},
                     {"station_id":"%s","connector_id":"%s"}]}
                 """.formatted(multi.path("suggestion_id").asText(),stationId,connector,laterStation,laterConnector);
+        String progressUrl = "/api/v1/trips/progress";
+        UUID slowerConnector = jdbc.sql("""
+                insert into connectors(station_id,connector_type_id,power_kw,status)
+                values(?,?,40,'available') returning id
+                """).params(stationId, type).query(UUID.class).single();
+        String firstStop = """
+                {"suggestion_id":"%s","source":"manual","stops":[{"station_id":"%s"}]}
+                """.formatted(multi.path("suggestion_id").asText(), stationId);
+        assertEquals(404, request(progressUrl, "POST", firstStop, other.accessToken()));
+        when(vietMap.route(stop, destination)).thenReturn(new Route(300, 250, List.of(stop, destination)));
+        var firstProgress = postData(progressUrl, firstStop, token, 200);
+        assertEquals(1, firstProgress.path("stops").size());
+        assertEquals(connector.toString(), firstProgress.path("stops").get(0).path("connector_id").asText());
+        String override = firstStop.replace(stationId + "\"", stationId + "\",\"connector_id\":\"" + slowerConnector + "\"");
+        var selectedProgress = postData(progressUrl, override, token, 200);
+        assertEquals(slowerConnector.toString(), selectedProgress.path("stops").get(0).path("connector_id").asText());
+        assertTrue(firstProgress.path("preview").isNull());
+        assertTrue(firstProgress.path("blocked_station").isNull());
+        assertEquals(2, firstProgress.path("beyond_reserve").size());
+        assertEquals(firstProgress.path("reachable").get(firstProgress.path("reachable").size() - 1),
+                firstProgress.path("beyond_reserve").get(0));
+        when(vietMap.route(origin, stop)).thenReturn(new Route(150, 110, List.of(origin, stop)));
+        var blocked = postData(progressUrl, firstStop, token, 200);
+        assertFalse(blocked.path("blocked_station").asText("").isBlank());
+        assertEquals(0, blocked.path("stops").size());
+        assertTrue(blocked.path("preview").isNull());
+        when(vietMap.route(origin, stop)).thenReturn(new Route(70, 50, List.of(origin, stop)));
+        var completed = postData(progressUrl, manualPreview, token, 200);
+        assertEquals(2, completed.path("stops").size());
+        assertEquals(0, completed.path("beyond_reserve").size());
+        assertFalse(completed.path("preview").path("plan_id").asText("").isBlank());
+        assertEquals(0L, savedTripsFor(driver.user().id()));
         assertEquals(404,request("/api/v1/trips/preview","POST",manualPreview,other.accessToken()));
         when(vietMap.route(later,destination)).thenReturn(new Route(300,250,List.of(later,destination)));
         assertEquals(422,request("/api/v1/trips/preview","POST",manualPreview,token));
@@ -542,6 +650,77 @@ class AuthIntegrationTests {
         return jdbc.sql("insert into connector_types(code,name,current_type) values(?,?,?) returning id")
                 .params(UUID.randomUUID().toString().substring(0, 12), "Fixture " + current, current)
                 .query(UUID.class).single();
+    }
+
+    @Test
+    void viewportDiscoveryCombinesCatalogAccessStatusHoursAndPowerWithoutDuplicates() throws Exception {
+        var operator = fixtureSession("operator").user().id();
+        var driver = fixtureSession("driver").accessToken();
+        jdbc.sql("""
+                INSERT INTO operator_profiles(user_id, access_type) VALUES (?, 'open_to_specific')
+                ON CONFLICT (user_id) DO UPDATE SET access_type=excluded.access_type
+                """).param(operator).update();
+        UUID vinfast = jdbc.sql("INSERT INTO brands(name) VALUES ('VinFast') RETURNING id").query(UUID.class).single();
+        UUID other = jdbc.sql("INSERT INTO brands(name) VALUES ('Discovery EV') RETURNING id").query(UUID.class).single();
+        UUID ac = connectorType("AC");
+        UUID dc = connectorType("DC");
+        UUID inactive = connectorType("DC");
+        jdbc.sql("UPDATE connector_types SET is_active=false WHERE id=?").param(inactive).update();
+        for (UUID brand : List.of(vinfast, other)) {
+            UUID model = jdbc.sql("""
+                    INSERT INTO vehicles_infor(brand_id,model,battery_kwh,range_nedc_km)
+                    VALUES (?,'Discovery',40,300) RETURNING id
+                    """).param(brand).query(UUID.class).single();
+            jdbc.sql("INSERT INTO vehicle_connector_types(vehicle_id,connector_type_id) VALUES (?,?)")
+                    .params(model, dc).update();
+        }
+        jdbc.sql("INSERT INTO operator_allowed_brands(operator_id,brand_id) VALUES (?,?)").params(operator, vinfast).update();
+        UUID[] sites = new UUID[8];
+        for (int i = 0; i < sites.length; i++) sites[i] = jdbc.sql("""
+                INSERT INTO stations(operator_id,name,address,lat,lng,status,access_type,is_24_7,price_per_kwh)
+                VALUES (?,'Viewport station','Fixture',?,105.8,?,'inherit',?,3900) RETURNING id
+                """).params(operator, i == 7 ? 24.0 : 21.0, i == 3 ? "maintenance" : "open", i != 2)
+                .query(UUID.class).single();
+        int[] powers = {20, 60, 120, 180, 181, 19, 0, 250};
+        for (int i = 0; i < sites.length; i++) jdbc.sql("""
+                INSERT INTO connectors(station_id,connector_type_id,power_kw,status) VALUES (?,?,?,?)
+                """).params(sites[i], dc, powers[i], i == 3 ? "maintenance" : "available").update();
+        for (UUID port : List.of(ac, inactive)) jdbc.sql("""
+                INSERT INTO connectors(station_id,connector_type_id,power_kw,status) VALUES (?,?,999,'available')
+                """).params(sites[0], port).update();
+        jdbc.sql("INSERT INTO connectors(station_id,connector_type_id,power_kw) VALUES (?,?,20)").params(sites[0], dc).update();
+        String base = "/api/stations?operatorIds=" + operator + "&south=20.9&north=21.1&west=105.7&east=105.9&size=30";
+        assertEquals(7, discovery(base, driver).size());
+        assertEquals(6, discovery(base + "&vehicleCategories=VINFAST", driver).size());
+        assertTrue(discovery(base + "&vehicleCategories=OTHER_EV", driver).isEmpty());
+        jdbc.sql("INSERT INTO operator_allowed_brands(operator_id,brand_id) VALUES (?,?)").params(operator, other).update();
+        assertEquals(6, discovery(base + "&vehicleCategories=VINFAST,OTHER_EV", driver).size());
+        assertEquals(6, discovery(base + "&vehicleCategories=OTHER_EV", driver).size());
+        assertEquals(List.of(sites[0]), discovery(base + "&powerCategories=AC", driver));
+        assertEquals(Set.of(sites[0], sites[1]), Set.copyOf(discovery(base + "&powerCategories=DC_20_60", driver)));
+        assertEquals(List.of(sites[2]), discovery(base + "&powerCategories=DC_60_120", driver));
+        assertEquals(List.of(sites[3]), discovery(base + "&powerCategories=DC_120_180", driver));
+        assertEquals(List.of(sites[4]), discovery(base + "&powerCategories=DC_ABOVE_180", driver));
+        String combined = base + "&vehicleCategories=VINFAST&statuses=open,maintenance&alwaysOpen=true"
+                + "&powerCategories=AC,DC_20_60,DC_60_120,DC_ABOVE_180";
+        var matches = discovery(combined, driver);
+        assertEquals(3, matches.size());
+        assertEquals(Set.of(sites[0], sites[1], sites[4]), Set.copyOf(matches));
+        var response = new tools.jackson.databind.json.JsonMapper().readTree(responseBody(base, driver));
+        var rows = response.path("data").path("content");
+        var maximum = rows.valueStream().filter(row -> sites[0].toString().equals(row.path("id").asText()))
+                .findFirst().orElseThrow();
+        assertEquals(999, maximum.path("max_power_kw").asInt());
+        assertEquals(3900, maximum.path("price_per_kwh").asInt());
+        assertTrue(rows.valueStream().filter(row -> sites[6].toString().equals(row.path("id").asText()))
+                .findFirst().orElseThrow().path("max_power_kw").isNull());
+        assertEquals(400, get("/api/stations?south=20", driver));
+        assertTrue(responseBody("/api/stations?operatorId=" + operator, driver).contains(sites[7].toString()));
+    }
+
+    private List<UUID> discovery(String path, String token) throws Exception {
+        return new tools.jackson.databind.json.JsonMapper().readTree(responseBody(path, token))
+                .path("data").path("content").valueStream().map(row -> UUID.fromString(row.path("id").asText())).toList();
     }
 
     private long associationCount(UUID modelId) {
@@ -721,6 +900,39 @@ class AuthIntegrationTests {
             return true;
         } catch (CustomBusinessException rejected) {
             return false;
+        }
+    }
+
+    @Test
+    void stationChatRequiresDriverAndReturnsCatalogFields() throws Exception {
+        var operator = fixtureSession("operator");
+        var driver = fixtureSession("driver");
+        String path = "/api/v1/station-chat/messages";
+        String body = "{\"question\":\"Tim tram Chat Catalog\"}";
+        assertEquals(401, request(path, "POST", body, null));
+        assertEquals(403, request(path, "POST", body, operator.accessToken()));
+        assertEquals(400, request(path, "POST", "{\"question\":\" \"}", driver.accessToken()));
+        UUID id = station(operator.user().id());
+        jdbc.sql("update stations set name='Chat Catalog', price_per_kwh=3500 where id=?").param(id).update();
+        UUID connectorType = connectorType("DC");
+        jdbc.sql("insert into connectors(station_id,connector_type_id,power_kw) values (?,?,50)")
+                .params(id, connectorType).update();
+        var criteria = new StationChatRequest.Criteria("Chat Catalog", null, null, null, null, null, null, null);
+        when(stationChat.interpret(any(StationChatRequest.class)))
+                .thenReturn(new StationChatRequest.Interpretation(StationChatRequest.Intent.SEARCH, criteria));
+        var http = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Authorization", "Bearer " + driver.accessToken())
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        try (var client = HttpClient.newHttpClient()) {
+            var response = client.send(http, HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, response.statusCode(), response.body());
+            var card = new tools.jackson.databind.json.JsonMapper().readTree(response.body())
+                    .path("data").path("stations").get(0);
+            assertEquals(id.toString(), card.path("id").asText());
+            assertEquals("Chat Catalog", card.path("name").asText());
+            assertEquals(3500, card.path("price_per_kwh").asInt());
+            assertEquals(1, card.path("connector_codes").size());
         }
     }
 

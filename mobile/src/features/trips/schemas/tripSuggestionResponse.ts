@@ -11,7 +11,9 @@ const station = z.looseObject({
   station_id: z.uuid(),
   station_name: z.string(),
   address: z.string(),
-  compatible_connectors: z.array(connector.extend({ name: z.string(), code: z.string().nullable() })),
+  compatible_connectors: z.array(connector.extend({
+    name: z.string(), code: z.string().nullable(), connector_power_kw: z.number().nullable().optional(),
+  })),
   recommended_connector: connector.nullable(),
   distance_from_origin_km: z.number().nullable(),
   total_distance_km: z.number().nullable(),
@@ -36,6 +38,7 @@ export const tripSuggestionResponseSchema = z.object({
         direct_distance_km: z.number().nullable(),
       }),
       polyline: z.array(coordinatesSchema.loose()),
+      battery_reserve_point: coordinatesSchema.extend({ segment_index: z.number().int().nonnegative() }).nullable().optional(),
       stations: z.array(station),
       corridor_stations: z.array(station),
     }),

@@ -1,5 +1,6 @@
 "use client";
 
+import { formatVnd } from "@/lib/format-vnd";
 import { useCallback, useState } from "react";
 import { BaseButton } from "@/components/base/base-button";
 import { BaseModal } from "@/components/base/base-modal";
@@ -72,7 +73,7 @@ export function StationDetails({
       <ResourceFeedback {...detail} />
       {station && detail.data && (
         <div className="grid gap-5">
-          <div className="grid gap-3 rounded-xl bg-workspace p-4 text-sm sm:grid-cols-2">
+          <div className="grid gap-3 rounded-xl border border-line bg-surface-muted p-4 text-sm sm:grid-cols-2">
             <span>
               <strong>{STATION_MEDIA_COPY.locationType}</strong> ·{" "}
               {STATION_MEDIA_COPY.location[station.location_type]}
@@ -93,7 +94,7 @@ export function StationDetails({
               {station.status ? VALUE_LABELS[station.status] : COPY.empty}
             </span>
             <span>
-              <strong>{COPY.price}</strong> · {station.price_per_kwh ?? COPY.empty}
+              <strong>{COPY.price}</strong> · {station.price_per_kwh == null ? COPY.empty : `${formatVnd(station.price_per_kwh)}/kWh`}
             </span>
             <span>
               <strong>{COPY.phone}</strong> · {station.phone ?? COPY.empty}
@@ -136,11 +137,14 @@ export function StationDetails({
           <StationImageGallery images={station.images ?? []} />
           {canManage && (
             <div className="flex flex-wrap gap-2">
-              <BaseButton onClick={() => setAction({ kind: "edit-station" })}>
+              <BaseButton
+                variant="secondary"
+                onClick={() => setAction({ kind: "edit-station" })}
+              >
                 {COPY.editStation}
               </BaseButton>
               <BaseButton
-                className="bg-red-700! text-white!"
+                variant="danger"
                 onClick={() => setAction({ kind: "delete-station" })}
               >
                 {COPY.delete}
@@ -187,7 +191,7 @@ export function StationDetails({
                   id: "status",
                   header: CONNECTOR_PORT_COPY.status,
                   render: (row) => (
-                    <span className="inline-flex rounded-full bg-workspace px-2 py-1 text-xs font-medium">
+                    <span className="inline-flex rounded-full bg-surface-muted px-2.5 py-1 text-xs font-medium text-ink">
                       {CONNECTOR_STATUS_LABELS[row.status] ?? COPY.empty}
                     </span>
                   ),
@@ -200,6 +204,8 @@ export function StationDetails({
                         render: (row: Connector) => (
                           <div className="flex flex-wrap gap-2">
                             <BaseButton
+                              size="sm"
+                              variant="secondary"
                               onClick={() =>
                                 setAction({
                                   kind: "edit-connector",
@@ -210,7 +216,8 @@ export function StationDetails({
                               {COPY.edit}
                             </BaseButton>
                             <BaseButton
-                              className="bg-red-700! text-white!"
+                              size="sm"
+                              variant="danger"
                               onClick={() =>
                                 setAction({
                                   kind: "delete-connector",

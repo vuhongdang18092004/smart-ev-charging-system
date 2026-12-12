@@ -14,20 +14,30 @@ export function BasePagination({
   return (
     <nav
       aria-label={UI_LABELS.pagination}
-      className="flex flex-wrap items-center gap-3"
+      className="flex flex-wrap items-center justify-between gap-3 pt-2"
     >
-      <BaseButton disabled={page <= 1} onClick={() => onPageChange(page - 1)}>
-        {UI_LABELS.previousPage}
-      </BaseButton>
-      <span aria-live="polite" className="text-sm">
+      <span
+        aria-live="polite"
+        className="rounded-lg bg-surface-muted px-3 py-1.5 text-xs font-medium text-muted"
+      >
         {UI_LABELS.pageOf(page, pageCount)}
       </span>
-      <BaseButton
-        disabled={page >= pageCount}
-        onClick={() => onPageChange(page + 1)}
-      >
-        {UI_LABELS.nextPage}
-      </BaseButton>
+      <div className="flex items-center gap-2">
+        <BaseButton
+          size="sm"
+          disabled={page <= 1}
+          onClick={() => onPageChange(page - 1)}
+        >
+          {UI_LABELS.previousPage}
+        </BaseButton>
+        <BaseButton
+          size="sm"
+          disabled={page >= pageCount}
+          onClick={() => onPageChange(page + 1)}
+        >
+          {UI_LABELS.nextPage}
+        </BaseButton>
+      </div>
     </nav>
   );
 }

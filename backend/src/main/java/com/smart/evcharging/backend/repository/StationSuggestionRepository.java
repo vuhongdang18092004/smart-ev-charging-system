@@ -73,6 +73,14 @@ public class StationSuggestionRepository {
     }
 
     public List<Port> ports(Trip trip, Bounds bounds, UUID connectorId) {
+        return ports(trip, bounds, connectorId, null);
+    }
+
+    public List<Port> portsAtStation(Trip trip, UUID stationId, UUID connectorId) {
+        return ports(trip, new Bounds(-90, 90, -180, 180), connectorId, stationId);
+    }
+
+    private List<Port> ports(Trip trip, Bounds bounds, UUID connectorId, UUID stationId) {
         return jdbc.sql("""
                 select s.id as station_id,s.name,s.address,s.lat,s.lng,s.price_per_kwh,s.status as station_status,
                        u.id as operator_id,u.name as operator_name,c.id as connector_id,
@@ -91,6 +99,7 @@ public class StationSuggestionRepository {
                   and u.role='operator' and u.status='active' and u.deleted_at is null
                   and s.lat between :minLat and :maxLat and s.lng between :minLng and :maxLng
                   and (cast(:connector as uuid) is null or c.id=:connector)
+                  and (cast(:station as uuid) is null or s.id=:station)
                   and ct.is_active and c.status in ('available','occupied')
                   and op.access_type is distinct from 'closed'
                   and (op.access_type is distinct from 'open_to_specific' or exists (
@@ -99,6 +108,7 @@ public class StationSuggestionRepository {
                       select 1 from operator_allowed_brands b where b.operator_id=u.id and b.brand_id=:brand)))
                 order by s.id,c.id
                 """).param("model", trip.modelId()).param("brand", trip.brandId()).param("connector", connectorId)
+                .param("station", stationId)
                 .param("minLat", bounds.minLat()).param("maxLat", bounds.maxLat())
                 .param("minLng", bounds.minLng()).param("maxLng", bounds.maxLng())
                 .query((r, row) -> new Port(

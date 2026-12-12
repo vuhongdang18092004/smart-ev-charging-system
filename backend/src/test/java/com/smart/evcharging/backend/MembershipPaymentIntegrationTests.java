@@ -274,6 +274,33 @@ class MembershipPaymentIntegrationTests {
         verify(mail, after(200).never()).send(any(MimeMessage.class));
     }
 
+    @Test
+    void vipOrderStoresQrPayloadForCheckout() {
+        var driver = driver();
+        var order = create(driver);
+
+        assertEquals(Status.PENDING, order.status());
+        assertEquals("mock-qr", order.qrCode());
+        assertEquals(order.qrCode(), payments.get(driver.email(), order.paymentId()).qrCode());
+    }
+
+    @Test
+    void reconciliationPersistsExpiredOrderWithoutGrantingVip() {
+        var driver = driver();
+        var order = create(driver);
+        jdbc.sql("update payment_orders set expires_at=now()-interval '1 minute', last_checked_at=null where id=?")
+                .param(order.paymentId()).update();
+        when(payos.lookup(order.orderCode())).thenReturn(Optional.of(PaymentLink.builder()
+                .id(link(order)).orderCode(order.orderCode()).status(PaymentLinkStatus.EXPIRED)
+                .amount(order.amountVnd()).amountPaid(0L).amountRemaining(order.amountVnd())
+                .createdAt(order.createdAt().toString()).transactions(List.of()).build()));
+
+        assertEquals(Status.EXPIRED, payments.reconcile(driver.email(), order.paymentId()).status());
+        assertEquals(Status.EXPIRED, payments.get(driver.email(), order.paymentId()).status());
+        assertEquals(0, memberships.current(driver.email()).vipRemaining());
+        verify(mail, never()).send(any(MimeMessage.class));
+    }
+
     private PaymentResponse create(Driver driver) {
         configureCreation();
         return payments.create(driver.email());
