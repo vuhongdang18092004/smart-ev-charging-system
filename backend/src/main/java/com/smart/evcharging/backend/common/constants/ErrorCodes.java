@@ -22,6 +22,7 @@ public final class ErrorCodes {
     public static final String SUGGESTION_TRIP_INVALID = "error.suggestion-trip-invalid";
     public static final String SUGGESTION_VEHICLE_INVALID = "error.suggestion-vehicle-invalid";
     public static final String SUGGESTION_COMPATIBILITY_UNKNOWN = "error.suggestion-compatibility-unknown";
+    public static final String TRIP_MAP_QUOTA = "error.trip-map-quota";
     public static final String SUGGESTION_MAP_UNAVAILABLE = "error.suggestion-map-unavailable";
     public static final String SUGGESTION_MAP_AUTH = "error.suggestion-map-auth";
     public static final String ROUTE_START_UNREACHABLE = "error.route-start-unreachable";

@@ -85,13 +85,23 @@ export interface TripPlanPreview {
   source: TripPlanInput['source'];
   polyline: Coordinates[];
   distance_km: number;
+  driving_minutes?: number;
+  charging_minutes?: number;
   estimated_minutes: number;
   cost_vnd: number;
   destination_soc: number;
-  stops: { station_id: string; connector_id: string; station_name: string; arrival_soc: number; departure_soc: number }[];
+  stops: (TripStop & {
+    station_name: string; arrival_soc: number; departure_soc: number;
+    distance_km?: number; driving_minutes?: number; energy_kwh?: number;
+    power_kw?: number; charging_minutes?: number; cost_vnd?: number;
+  })[];
 }
 
 export interface TripPlanProgress {
+  last_leg?: {
+    distance_km: number; driving_minutes: number; excess_km: number;
+    arrival_soc?: number | null; reserve_soc: number; total_distance_km: number;
+  };
   reachable: Coordinates[];
   beyond_reserve: Coordinates[];
   remaining_range_km: number;

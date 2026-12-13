@@ -103,7 +103,7 @@ class VietMapClientTest {
                     response(502,"{\"code\":\"private-test-only\"}"),
                     response(200,"{\"code\":\"OK\",\"distances\":[]}"))
                     .when(http).send(any(),any(HttpResponse.BodyHandler.class));
-            assertEquals(503,assertThrows(CustomBusinessException.class,() -> client.route(A,B)).getStatus().value());
+            assertEquals(503,assertThrows(VietMapClient.ProviderQuotaExceeded.class,() -> client.route(A,B)).getStatus().value());
             for (int i=0;i<2;i++) assertEquals("error.suggestion-map-invalid",
                     assertThrows(CustomBusinessException.class,() -> client.route(A,B)).getCode());
             assertEquals(502,assertThrows(CustomBusinessException.class,

@@ -16,6 +16,9 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 import { BaseButton } from '@/src/components/base/BaseButton';
 import { createDevLogger } from '@/src/lib/logging/devLogger';
 import { TRIP_COPY as copy } from '../constants/tripCopy';
+import { ApiError } from '@/src/lib/api/apiError';
+import { useDeadline } from '../hooks/useDeadline';
+import { estimateStations } from '../utils/manualStations';
 import { useStationPreview } from '../hooks/useStationPreview';
 import { useTripOperation } from '../hooks/useTripOperation';
 import { SuggestionResponseError, tripWorkflowService as service } from '../services/tripWorkflowService';
@@ -47,7 +50,11 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
   const { suggestion: current, hasDestination, origin, destination, searchRadiusKm } = session;
   const result = current.result;
   const manualMode = result.mode === 'MULTI_STOP_REQUIRED';
-  const planExpiresAt = useRef(0);
+  const [planDeadline, setPlanDeadline] = useState<number>();
+  const [sessionMissing, setSessionMissing] = useState(false);
+  const planExpired = useDeadline(planDeadline);
+  const sessionElapsed = useDeadline(session.expiresAt);
+  const sessionExpired = sessionMissing || sessionElapsed;
   const gps = useCurrentPosition();
   const [summaryExpanded, setExpanded] = useState(false);
   const [topPadding, setTopPadding] = useState<number>();
@@ -121,7 +128,7 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
   const [progress, setProgress] = useState<TripPlanProgress>();
   const [rejected, setRejected] = useState<TripPlanProgress>();
   const [saved, setSaved] = useState(false);
-  const { run, error } = useTripOperation();
+  const { run, error, setError } = useTripOperation();
   const busy = previewMutation.isPending || progressMutation.isPending || saving.isPending;
   const actions = tripPlanActions(result.mode, preview?.source);
 
@@ -143,41 +150,58 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
   }
 
   function save() {
-    if (!actions.save || !preview || saved) return;
-    if (Date.now() >= planExpiresAt.current) {
-      editStops(manual);
+    if (!actions.save || !preview?.plan_id || saved || busy || rejected || progress?.preview !== preview) return;
+    if (planExpired || !planDeadline || Date.now() >= planDeadline) {
+      setError('Phương án đã hết hiệu lực. Hãy xác minh lại trước khi lưu.');
       return;
     }
     void run('save', async () => {
-      await saving.mutateAsync(preview.plan_id);
+      try {
+        await saving.mutateAsync(preview.plan_id);
+      } catch (cause) {
+        if (cause instanceof ApiError && cause.code === 'error.trip-preview-not-found') setPlanDeadline(0);
+        throw cause;
+      }
       setSaved(true);
     }, copy.saveTripFailed);
   }
 
   function editStops(stops: TripProgressStop[]) {
+    if (!manualMode || busy || stops.length > 5) return;
+    if (stops.length && (sessionExpired || Date.now() >= session.expiresAt)) {
+      setError(copy.previewExpired);
+      return;
+    }
     if (new Set(stops.map(stop => stop.station_id)).size !== stops.length) return;
     const revision = selectionRevision.current;
-    void run('preview', async () => {
+    void run('progress', async () => {
       setRejected(undefined);
       setBlockedId(undefined);
       if (stops.length === 0) {
+        setPlanDeadline(undefined);
+        setSelectedStationId(undefined);
+        chooseConnector(undefined);
         setProgress(undefined);
         setPreview(undefined);
       } else {
         const deadline = Date.now() + sessionLifetime;
-        const updated = await progressMutation.mutateAsync({
-          suggestion_id: current.suggestion_id, source: 'manual', stops,
-        });
+        let updated: TripPlanProgress;
+        try {
+          updated = await progressMutation.mutateAsync({ suggestion_id: current.suggestion_id, source: 'manual', stops });
+        } catch (cause) {
+          if (cause instanceof ApiError && cause.code === 'error.trip-preview-not-found') setSessionMissing(true);
+          throw cause;
+        }
         if (updated.blocked_station) {
           setBlockedId(stops[updated.stops.length]?.station_id);
           setRejected(updated);
           if (revision === selectionRevision.current) {
             open('itinerary');
-            setCommand({ target: 'fit' });
+            setCommand({ target: 'blocked' });
           }
           return;
         }
-        planExpiresAt.current = deadline;
+        setPlanDeadline(updated.preview ? deadline : undefined);
         setProgress(updated);
         setPreview(updated.preview ?? undefined);
       }
@@ -221,8 +245,11 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
   }, [mapProgress, reserve, result.polyline, preview, actions.manual, routeView, result.mode, activeRoute, selectedStationId]);
 
   const stations = result.corridor_stations.length ? result.corridor_stations : result.stations;
+  const nextRange = progress ? progress.remaining_range_km : result.trip_summary.initial_range_km;
+  const estimates = useMemo(() => manualMode ? estimateStations(stations, manual, origin, nextRange) : undefined,
+    [manualMode, stations, manual, origin, nextRange]);
   const pending = progressMutation.isPending ? progressMutation.variables?.stops : undefined;
-  const notice = error || gps.locationError || (busy ? (saving.isPending ? copy.savingTrip : copy.calculating)
+  const notice = error || gps.locationError || (busy ? (saving.isPending ? copy.savingTrip : manualMode ? 'Đang xác minh hành trình…' : copy.calculating)
     : rejected ? copy.stopUnreachable(rejected.blocked_station ?? '')
     : activeRoute && result.mode === 'NO_CHARGE_REQUIRED' ? 'Tuyến chính A → B · Đoạn tím B → trạm'
     : routeView === 'preview' ? [copy.preview, previewStation?.station_name].filter(Boolean).join(' · ')
@@ -231,12 +258,12 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
 
   return <GestureHandlerRootView style={{ flex: 1 }}>
     <View style={{ flex: 1 }} onLayout={event => setHeight(event.nativeEvent.layout.height)}>
-      <TripRouteMap {...route} origin={origin} destination={destination} stations={stations} stops={manual}
+      <TripRouteMap estimates={estimates} {...route} origin={origin} destination={destination} stations={stations} stops={manual}
         rejectedStationId={blockedId} pendingStationId={pending?.find(stop => !manual.some(item => item.station_id === stop.station_id))?.station_id}
         selectedStationId={selectedStationId} onSelect={select} location={gps.location} command={previewCommand} topPadding={topPadding} bottomPadding={sheetHeight} compact={compact}
         cameraPaused={settled.position !== sheetPosition} />
       <View pointerEvents="box-none" style={{ flex: 1, marginBottom: sheetHeight }}>
-        <TripSummaryCard result={result} radius={searchRadiusKm} count={manual.length} feasible={!!progress?.preview && !rejected}
+        <TripSummaryCard result={result} radius={searchRadiusKm} count={manual.length} progress={progress}
         expanded={summaryExpanded} toggle={() => setExpanded(!summaryExpanded)} onHeight={setTopPadding} notice={notice} />
         <TripMapControls list={() => open('stations')} locating={gps.locating} compact={compact}
         locate={async () => { if (await gps.locate()) setCommand({ target: 'location' }); }}
@@ -244,12 +271,13 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
       </View>
     </View>
     <TripResultsSheet position={sheetPosition} onSettled={onSettled}>
-      <TripResultsPanel automatic={automatic} result={result} content={sheetContent} selectedStationId={selectedStationId}
+      <TripResultsPanel estimates={estimates} planExpired={planExpired} sessionExpired={sessionExpired}
+        origin={origin} destination={destination} automatic={automatic} result={result} content={sheetContent} selectedStationId={selectedStationId}
         manual={manual} progress={progress} preview={preview} rejected={rejected} saved={saved} saving={saving.isPending}
         error={error} busy={busy} close={close} select={id => select(id, true)} showItinerary={() => open('itinerary')} prepare={prepare}
         editStops={editStops} moveStop={moveStop} save={save} showPreview={() => open('preview')} showList={() => open('stations')}
         selectedConnectorId={selectedConnectorId} chooseConnector={chooseConnector}
-        restore={() => { setRejected(undefined); setBlockedId(undefined); setCommand({ target: 'fit' }); }} />
+        restore={() => { setError(''); setRejected(undefined); setBlockedId(undefined); setCommand({ target: 'fit' }); }} />
     </TripResultsSheet>
   </GestureHandlerRootView>;
 }

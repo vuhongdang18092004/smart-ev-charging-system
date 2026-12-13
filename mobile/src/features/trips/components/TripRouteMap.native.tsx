@@ -8,22 +8,22 @@ import { tripMapGeometry } from '../utils/tripMapGeometry';
 import type { TripRouteMapProps } from './TripRouteMap';
 
 export const TripRouteMap = memo(function TripRouteMap(props: TripRouteMapProps) {
-  const { points, extension, previewStationId, reachable, beyondReserve, stations, stops, origin, destination, rejectedStationId, pendingStationId } = props;
+  const { points, estimates, extension, previewStationId, reachable, beyondReserve, stations, stops, origin, destination, rejectedStationId, pendingStationId } = props;
   const geometry = useMemo(() => tripMapGeometry({
-    points, extension, previewStationId, reachable, beyondReserve, stations, stops, origin, destination, rejectedStationId, pendingStationId,
-  }), [points, extension, previewStationId, reachable, beyondReserve, stations, stops, origin, destination, rejectedStationId, pendingStationId]);
+    points, estimates, extension, previewStationId, reachable, beyondReserve, stations, stops, origin, destination, rejectedStationId, pendingStationId,
+  }), [points, estimates, extension, previewStationId, reachable, beyondReserve, stations, stops, origin, destination, rejectedStationId, pendingStationId]);
   if (!geometry) return null;
   return <RouteCanvas geometry={geometry} {...props} />;
 });
 
 type Geometry = NonNullable<ReturnType<typeof tripMapGeometry>>;
 
-function RouteCanvas({ geometry, previewStationId, selectedStationId, onSelect, location, command, compact, cameraPaused, topPadding, bottomPadding = 0 }:
+function RouteCanvas({ geometry, rejectedStationId, previewStationId, selectedStationId, onSelect, location, command, compact, cameraPaused, topPadding, bottomPadding = 0 }:
   TripRouteMapProps & { geometry: Geometry }) {
   const colors = Colors[useColorScheme()];
   const camera = useRef<CameraRef>(null);
   const [status, setStatus] = useState<MapStatus>('loading');
-  const { west, east, south, north, markers, lines } = geometry;
+  const { west, east, south, north, markers, lines, blockedBounds } = geometry;
   const applied = useRef<TripRouteMapProps['command'] | null>(null);
   const previousBottom = useRef(0);
   const [height, setHeight] = useState(0);
@@ -42,13 +42,18 @@ function RouteCanvas({ geometry, previewStationId, selectedStationId, onSelect, 
     const scale = Platform.OS === 'android' ? PixelRatio.getFontScale() : 1;
     const paddingTop = Math.round(Math.min(topPadding + 20, available * 0.46) / scale);
     const paddingBottom = Math.round((bottomPadding + Math.min(compact ? 96 : 48, available * 0.38)) / scale);
-    const focus = command?.target === 'location' ? location : command?.target === 'station'
+    const focus = command?.target === 'blocked' ? markers.find(item => item.id === rejectedStationId)?.coordinate
+      : command?.target === 'location' ? location : command?.target === 'station'
       ? markers.find(item => item.id === selectedStationId)?.coordinate : undefined;
     const duration = command ? 300 : 0;
     // Wait for the panel and summary layout before committing a one-shot camera command.
     const frame = requestAnimationFrame(() => {
       if (!camera.current) return;
-      if (focus || (east === west && north === south)) {
+      if (command?.target === 'blocked' && blockedBounds &&
+        (blockedBounds.west !== blockedBounds.east || blockedBounds.north !== blockedBounds.south)) {
+        camera.current.fitBounds([blockedBounds.east, blockedBounds.north], [blockedBounds.west, blockedBounds.south],
+          [paddingTop, 72, paddingBottom, 28], duration);
+      } else if (focus || (east === west && north === south)) {
         camera.current.setCamera({ centerCoordinate: focus ?? [west, south], zoomLevel: 15,
           padding: { paddingTop, paddingBottom, paddingLeft: 24, paddingRight: 68 }, animationDuration: duration });
       } else {
@@ -58,7 +63,7 @@ function RouteCanvas({ geometry, previewStationId, selectedStationId, onSelect, 
       applied.current = command;
     });
     return () => cancelAnimationFrame(frame);
-  }, [status, east, west, north, south, command, markers, selectedStationId, location, topPadding, bottomPadding, height, compact, cameraPaused]);
+  }, [status, east, west, north, south, command, markers, blockedBounds, rejectedStationId, selectedStationId, location, topPadding, bottomPadding, height, compact, cameraPaused]);
 
   return <View style={StyleSheet.absoluteFill} onLayout={event => setHeight(event.nativeEvent.layout.height)}>
     <VietMapSurface ornamentBottom={bottomPadding + 8} style={StyleSheet.absoluteFill} status={status} setStatus={setStatus}>
@@ -92,7 +97,8 @@ const RouteMarker = memo(function RouteMarker({ marker, selected, onSelect }: {
   const backgroundColor = marker.warning || id === 'end' ? colors.danger : id === 'limit' ? colors.warning
     : selected ? colors.text : marker.station && !marker.numbered ? colors.surface : colors.tint;
   const foreground = selected && !marker.warning ? colors.surface : backgroundColor === colors.surface ? colors.tint : colors.onTint;
-  const borderColor = selected ? colors.warning : marker.station ? colors.tint : colors.onTint;
+  const borderColor = selected ? colors.warning : marker.estimate === 'far' ? colors.warning
+    : marker.estimate === 'unknown' ? colors.icon : marker.station ? colors.tint : colors.onTint;
   const annotation = useAnnotationBitmap([symbol, backgroundColor, borderColor, colors.onTint].join('|'));
   return <PointAnnotation ref={annotation} id={'trip-' + id} coordinate={coordinate} onSelected={marker.station ? () => onSelect?.(id) : undefined}>
     <View collapsable={false} accessibilityLabel={label} style={[styles.pin, selected && styles.selected, { backgroundColor, borderColor }]}>

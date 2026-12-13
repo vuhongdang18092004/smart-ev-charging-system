@@ -184,6 +184,13 @@ public class VietMapClient {
     }
 
     // Keep diagnostics per request. Never log a URL, response body, exception message or arbitrary provider text.
+    // Preserve the existing public error for suggestion and automatic previews.
+    public static final class ProviderQuotaExceeded extends CustomBusinessException {
+        public ProviderQuotaExceeded() {
+            super(ErrorCodes.SUGGESTION_MAP_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE);
+        }
+    }
+
     private record Reply(JsonNode body, String api, int status, int points, String matrix, long elapsedMs) {
         CustomBusinessException invalid(String reason) {
             return problem(reason, ErrorCodes.SUGGESTION_MAP_INVALID, HttpStatus.BAD_GATEWAY, null);
@@ -206,6 +213,10 @@ public class VietMapClient {
             log.warn("VietMap api={} http={} code={} points={} matrix={} polyline={} elapsedMs={} reason={} exception={}",
                     api, status, safeCode, points, matrix, geometry != null && geometry.isArray() ? geometry.size() : 0,
                     elapsedMs, reason, exception == null ? "CustomBusinessException" : exception.getClass().getSimpleName());
+            if (ErrorCodes.SUGGESTION_MAP_UNAVAILABLE.equals(error)
+                    && ("OVER_DAILY_LIMIT".equals(code) || "OVER_MONTHLY_LIMIT".equals(code))) {
+                return new ProviderQuotaExceeded();
+            }
             return failure(error, mapped);
         }
     }

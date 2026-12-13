@@ -2,6 +2,7 @@ import { axiosClient } from '@/src/lib/api/axiosClient';
 import { createDevLogger } from '@/src/lib/logging/devLogger';
 import type { ApiSuccess } from '@/src/types/api';
 import { TRIP_COPY } from '../constants/tripCopy';
+import { verifiedProgress } from '../schemas/manualProgress';
 import { segmentSchema, singleSchema, type StationPreview } from '../schemas/stationPreview';
 import { tripSuggestionResponseSchema } from '../schemas/tripSuggestionResponse';
 import type { TripPlanInput, TripPlanPreview, TripPlanProgress, TripProgressInput, TripSuggestion, SuggestionInput } from '../types/tripWorkflow';
@@ -55,10 +56,13 @@ export const tripWorkflowService = {
   },
   async save(planId: string) {
     const { data } = await axiosClient.post<ApiSuccess<{ trip_id: string; route_plan_id: string }>>('/v1/trips', { plan_id: planId });
+    if (!data?.success || !data.data?.trip_id || !data.data.route_plan_id) throw new SuggestionResponseError(TRIP_COPY.saveTripFailed);
     return data.data;
   },
   async progress(input: TripProgressInput) {
     const { data } = await axiosClient.post<ApiSuccess<TripPlanProgress>>('/v1/trips/progress', input, { timeout: calculationTimeoutMs });
-    return data.data;
+    const verified = data?.success && verifiedProgress(data.data, input.stops);
+    if (!verified) throw new SuggestionResponseError(TRIP_COPY.calculationFailed);
+    return verified;
   },
 };

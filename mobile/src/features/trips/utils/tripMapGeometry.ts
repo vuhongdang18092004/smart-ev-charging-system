@@ -11,7 +11,18 @@ function valid(value: Partial<Coordinates> | null | undefined): value is Coordin
 
 const point = ({ longitude, latitude }: Coordinates): MapPoint => [longitude, latitude];
 
-export function tripMapGeometry({ points, extension, previewStationId, reachable, beyondReserve, stations, stops, endLabel, origin, destination, rejectedStationId, pendingStationId }: TripRouteMapProps) {
+function mapBounds() {
+  const bounds = { west: Infinity, east: -Infinity, south: Infinity, north: -Infinity };
+  function include([lng, lat]: MapPoint) {
+    bounds.west = Math.min(bounds.west, lng);
+    bounds.east = Math.max(bounds.east, lng);
+    bounds.south = Math.min(bounds.south, lat);
+    bounds.north = Math.max(bounds.north, lat);
+  }
+  return { bounds, include };
+}
+
+export function tripMapGeometry({ points, estimates, extension, previewStationId, reachable, beyondReserve, stations, stops, endLabel, origin, destination, rejectedStationId, pendingStationId }: TripRouteMapProps) {
   const routeValid = points.length >= 2 && points.every(valid);
   const start = origin ?? (routeValid ? points[0] : undefined);
   const end = destination === undefined && routeValid ? points[points.length - 1] : destination;
@@ -26,16 +37,12 @@ export function tripMapGeometry({ points, extension, previewStationId, reachable
   line('beyond', beyondReserve);
   line('extension', extension);
 
-  let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
-  function include([lng, lat]: MapPoint) {
-    west = Math.min(west, lng);
-    east = Math.max(east, lng);
-    south = Math.min(south, lat);
-    north = Math.max(north, lat);
-  }
+  const { bounds, include } = mapBounds();
+  const blocked = mapBounds();
+  if (rejectedStationId) lines.find(line => line.id === 'beyond')?.shape.coordinates.forEach(blocked.include);
   if (routeValid) points.forEach(p => include(point(p)));
   if (extension?.length && extension.every(valid)) extension.forEach(p => include(point(p)));
-  const markers: { id: string; coordinate: MapPoint; label: string; symbol: string; station?: boolean; warning?: boolean; numbered?: boolean }[] = [];
+  const markers: { id: string; coordinate: MapPoint; label: string; symbol: string; station?: boolean; warning?: boolean; estimate?: 'near' | 'far' | 'unknown'; numbered?: boolean }[] = [];
   const order = new Map(stops?.map(({ station_id }, index) => [station_id, index + 1]));
   const seen = new Set<string>();
   for (const station of stations ?? []) {
@@ -44,11 +51,12 @@ export function tripMapGeometry({ points, extension, previewStationId, reachable
     if (seen.has(id) || latitude == null || longitude == null || !valid(station)) continue;
     seen.add(id);
     const coordinate: MapPoint = [longitude, latitude];
-    markers.push({ id, coordinate, station: true,
-      warning: id === rejectedStationId, numbered: !!index,
+    const estimate = estimates?.get(id)?.state;
+    markers.push({ id, coordinate, station: true, estimate,
+      warning: id === rejectedStationId, numbered: !!index && id !== rejectedStationId,
       symbol: id === rejectedStationId ? '×' : id === pendingStationId ? '…' : index ? String(index)
-        : station.rank != null ? '⚡' + station.rank : '⚡',
-      label: index ? index + '. ' + station_name : station_name });
+        : estimate === 'unknown' ? '?' : estimate === 'far' ? '≈' : station.rank != null ? '⚡' + station.rank : '⚡',
+      label: id === rejectedStationId ? station_name + " · Bị từ chối" : index ? index + '. ' + station_name : station_name });
   }
   const limit = beyondReserve?.[0];
   if (limit && beyondReserve.length > 1 && valid(limit)) {
@@ -59,6 +67,6 @@ export function tripMapGeometry({ points, extension, previewStationId, reachable
   markers.forEach(marker => {
     if (!previewStationId || !marker.station || marker.id === previewStationId) include(marker.coordinate);
   });
-  if (!Number.isFinite(west)) return null;
-  return { lines, markers, west, east, south, north };
+  if (!Number.isFinite(bounds.west)) return null;
+  return { lines, markers, ...bounds, blockedBounds: Number.isFinite(blocked.bounds.west) ? blocked.bounds : undefined };
 }

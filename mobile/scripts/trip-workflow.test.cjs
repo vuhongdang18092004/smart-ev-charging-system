@@ -26,7 +26,7 @@ const mocks = {
             },
           } } };
         }
-        return { data: { data: { plan_id: 'preview', trip_id: 'trip' } } };
+        return { data: { success: true, data: { route_plan_id: 'route', plan_id: 'preview', trip_id: 'trip' } } };
       },
     },
   },
@@ -77,7 +77,7 @@ test('direct results render the validated destination list and a distinct empty 
       BottomSheetScrollView: 'ScrollView',
     },
     'react/jsx-runtime': require('react/jsx-runtime'),
-    '@tanstack/react-query': { useQuery: () => ({ data: session }), useMutation: () => ({}) },
+    '@tanstack/react-query': { useQueryClient: () => ({}), useQuery: () => ({ data: session }), useMutation: () => ({}) },
     'expo-router': { useRouter: () => ({}), useLocalSearchParams: () => ({}) },
     'react-native': { StyleSheet: { create: styles => styles }, View: 'View', Pressable: 'Pressable' },
     '@/constants/theme': { Colors: { light: {} } },
@@ -85,6 +85,8 @@ test('direct results render the validated destination list and a distinct empty 
     '@/src/constants/theme': { spacing: {}, typography: {}, radius: {} },
     '@/src/lib/logging/devLogger': { createDevLogger: () => ({}) },
     '../constants/tripCopy': { TRIP_COPY },
+    '../hooks/useDeadline': { useDeadline: () => false },
+    '../utils/manualStations': loadSource(trips('utils/manualStations.ts')),
     '../utils/tripPlanActions': loadSource(trips('utils/tripPlanActions.ts')),
     '../utils/suggestionSession': { suggestionResultKey: () => [] },
     '../hooks/useTripOperation': { useTripOperation: () => ({}) },
@@ -112,6 +114,18 @@ test('direct results render the validated destination list and a distinct empty 
   const empty = render(screen.exports.TripResultsPanel({ result: session.suggestion.result, content: 'stations', manual: [] }));
   assert.ok(empty.includes(TRIP_COPY.emptyDestination) && empty.includes(TRIP_COPY.directPreview));
   assert.ok(!empty.includes('Station near B'));
+  const timelineFile = trips('components/ManualTimeline.tsx');
+  const timeline = new Module(timelineFile, module);
+  timeline.require = screen.require;
+  timeline._compile(ts.transpileModule(fs.readFileSync(timelineFile, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText, timelineFile);
+  const stops = ['North', 'South'].map(station_name => ({ station_name, station_id: station_name,
+    arrival_soc: .2, departure_soc: .8, distance_km: 77, driving_minutes: 90 }));
+  const text = render(timeline.exports.ManualTimeline({ manual: stops, progress: { stops, remaining_range_km: 90,
+    last_leg: { distance_km: 55, driving_minutes: 40 }, preview: { destination_soc: .15 } },
+    result: { trip_summary: { initial_range_km: 100 }, corridor_stations: [] } }));
+  assert.match(text, /Xuất phát.*North.*South.*55 km.*40 phút lái.*Điểm đến.*15%/);
 });
 
 test('suggestion UI separates provider, validation and quota failures', async () => {
@@ -131,6 +145,16 @@ test('suggestion UI separates provider, validation and quota failures', async ()
     assert.equal(message, expected);
   }
   assert.equal(quota, true);
+  await run('progress', async () => { throw new ApiError(503, 'error.trip-map-quota'); }, '');
+  assert.match(message, /hết hạn mức/);
+  let release, count = 0;
+  const action = () => new Promise(resolve => { count++; release = resolve; });
+  const pending = run('progress', action, '');
+  await run('progress', action, '');
+  await run('save', action, '');
+  assert.equal(count, 1);
+  release();
+  await pending;
 });
 const { tripMapGeometry } = loadSource(trips('utils/tripMapGeometry.ts'));
 
@@ -141,6 +165,8 @@ test('VietMap preserves the split, endpoints, blocked station and GeoJSON axis o
   const points = [start, limit, end];
   const map = tripMapGeometry({ points, reachable: [start, limit], beyondReserve: [limit, end], endLabel: 'Blocked' });
   assert.deepEqual(map.lines.map(line => line.id), ['reachable', 'beyond']);
+  const blocked = tripMapGeometry({ points, reachable: [start, limit], beyondReserve: [limit, end], rejectedStationId: 'b' });
+  assert.deepEqual(blocked.blockedBounds, { south: 20, north: 21.5, west: 106, east: 107 });
   assert.deepEqual(map.lines[0].shape.coordinates, [[105, 21], [106, 21.5]]);
   assert.deepEqual(map.lines[1].shape.coordinates, [[106, 21.5], [107, 20]]);
   assert.deepEqual(map.markers.find(m => m.id === 'limit').coordinate, [106, 21.5]);
@@ -221,16 +247,18 @@ test('suggest and preview do not call the save endpoint', async () => {
 
 test('a single selected stop requests progress and preserves the remaining red route', async (context) => {
   const { axiosClient } = mocks['@/src/lib/api/axiosClient'];
-  const input = { suggestion_id: 'suggestion', source: 'manual', stops: [{ station_id: 'a' }] };
+  const input = { suggestion_id: 'suggestion', source: 'manual', stops: [{ station_id: vehicleId }] };
   const progress = {
     reachable: [{ latitude: 10, longitude: 106 }, { latitude: 10, longitude: 107 }],
     beyond_reserve: [{ latitude: 10, longitude: 107 }, { latitude: 10, longitude: 108 }],
-    remaining_range_km: 100, blocked_station: null, preview: null, stops: [],
+    remaining_range_km: 100, blocked_station: null, preview: null, stops: [{ station_id: vehicleId, connector_id: vehicleId, station_name: 'A', distance_km: 5, driving_minutes: 7, arrival_soc: .2, departure_soc: .8, energy_kwh: 36, power_kw: 60, charging_minutes: 36, cost_vnd: 1000 }],
   };
-  const post = context.mock.method(axiosClient, 'post', async () => ({ data: { data: progress } }));
+  const post = context.mock.method(axiosClient, 'post', async () => ({ data: { success: true, data: progress } }));
   assert.deepEqual(await tripWorkflowService.progress(input), progress);
   assert.equal(post.mock.callCount(), 1);
   assert.deepEqual(post.mock.calls[0].arguments.slice(0, 2), ['/v1/trips/progress', input]);
+  await assert.rejects(tripWorkflowService.progress({ ...input, stops: [{ station_id: 'other' }] }), SuggestionResponseError);
+  await assert.rejects(tripWorkflowService.progress({ ...input, stops: [{ station_id: vehicleId, connector_id: 'wrong' }] }), SuggestionResponseError);
 });
 
 test('a malformed HTTP success is a response validation error', async (context) => {
@@ -315,7 +343,8 @@ test('result screen keeps selection by ID across geometry changes and ignores st
     mode: 'SINGLE_STOP_POSSIBLE', stations: [{ station_id: 'a' }, { station_id: 'b' }],
     corridor_stations: [], polyline: [origin, destination],
   };
-  const session = { origin, destination, hasDestination: true, suggestion: { suggestion_id: 'id', result } };
+  result.trip_summary = { initial_range_km: 100 };
+  const session = { expiresAt: Date.now() + 1200000, origin, destination, hasDestination: true, suggestion: { suggestion_id: 'id', result } };
   const state = [];
   let index, request, finish, back, cleanup, requests = 0;
   const hooks = {
@@ -345,11 +374,13 @@ test('result screen keeps selection by ID across geometry changes and ignores st
     '@/hooks/use-color-scheme': { useColorScheme: () => 'light' },
     '@/src/lib/logging/devLogger': { createDevLogger: () => ({ debug() {} }) },
     '../constants/tripCopy': loadSource(trips('constants/tripCopy.ts')),
+    '../hooks/useDeadline': { useDeadline: () => false },
+    '../utils/manualStations': loadSource(trips('utils/manualStations.ts')),
     '../utils/tripPlanActions': loadSource(trips('utils/tripPlanActions.ts')),
     '../utils/suggestionSession': { suggestionResultKey: () => [], sessionLifetime: 600000 },
     '../hooks/useStationPreview': { useStationPreview: (session, id, port) => ({ id, port }) },
     '../../maps/hooks/useCurrentPosition': { useCurrentPosition: () => ({}) },
-    '../hooks/useTripOperation': { useTripOperation: () => ({ run: (_, fn) => { request = fn(); } }) },
+    '../hooks/useTripOperation': { useTripOperation: () => ({ setError() {}, run: (_, fn) => { request = fn(); } }) },
     '../services/tripWorkflowService': { tripWorkflowService: {} },
   };
   const filename = trips('screens/TripSuggestionResultsScreen.tsx');
@@ -436,6 +467,10 @@ test('result screen keeps selection by ID across geometry changes and ignores st
   await request;
   assert.deepEqual(render().panel.manual, [a]);
   assert.equal(render().map.rejectedStationId, 'b');
+  render().panel.save();
+  render().panel.restore();
+  assert.equal(render().map.rejectedStationId, undefined);
+  assert.deepEqual(render().panel.progress.stops, [a]);
   assert.equal(requests, 4);
   render().panel.editStops([a]);
   finish({ stops: [a], blocked_station: null, reachable: result.polyline, beyond_reserve: [],
@@ -445,12 +480,37 @@ test('result screen keeps selection by ID across geometry changes and ignores st
   try {
     Date.now = () => now() + 610000;
     render().panel.save();
+    assert.equal(requests, 5);
+    render().panel.editStops([a]);
     assert.equal(requests, 6);
     finish({ stops: [a], blocked_station: null, reachable: result.polyline, beyond_reserve: [] });
     await request;
     assert.equal(render().panel.saved, false);
     assert.equal(render().panel.preview, undefined);
   } finally { Date.now = now; }
+  const b = { station_id: 'b' };
+  render().panel.editStops([a, b]);
+  const accepted = { stops: [a, b], reachable: result.polyline, beyond_reserve: [], blocked_station: null };
+  finish(accepted);
+  await request;
+  for (const change of [p => p.moveStop(1, -1), p => p.editStops([a, { ...b, connector_id: 'other' }])]) {
+    change(render().panel);
+    assert.equal(render().panel.progress, accepted);
+    finish({ stops: [], blocked_station: 'B', reachable: [], beyond_reserve: result.polyline });
+    await request;
+    assert.equal(render().panel.progress, accepted);
+    assert.deepEqual(render().panel.manual, [a, b]);
+    render().panel.restore();
+  }
+  render().panel.editStops([a]);
+  finish({ ...accepted, stops: [a] });
+  await request;
+  const before = requests;
+  render().panel.editStops([]);
+  await request;
+  assert.equal(requests, before);
+  assert.equal(render().map.points, result.polyline);
+  assert.equal(render().panel.progress, undefined);
 });
 
 test('summary accepts absent and nullable metrics but rejects malformed metrics', () => {
@@ -583,4 +643,19 @@ test('automatic preview debounces, deduplicates, isolates keys, retries and stop
   assert.ok(render('b').error);
   assert.equal(render('b').retry, undefined);
   client.clear();
+});
+
+test('estimates use the last accepted station and retain every unique corridor marker', () => {
+  const { estimateStations, candidateOrder } = loadSource(trips('utils/manualStations.ts'));
+  const stations = [0, 1, 2, 2.1, null].map((longitude, i) => ({ station_id: String(i),
+    station_name: 'S' + i, latitude: 0, longitude }));
+  const stops = [stations[1], stations[2]];
+  const estimates = estimateStations(stations, stops, stations[0], 20);
+  assert.equal(estimates.get('3').from, 'S2');
+  assert.deepEqual(candidateOrder(stations, estimates).map(s => s.station_id), ['3','4','0','1','2']);
+  const props = { points: [], stations: [...stations, stations[0]], stops, estimates };
+  const symbols = extra => tripMapGeometry({ ...props, ...extra }).markers.map(m => m.symbol);
+  assert.deepEqual(symbols({}), ['≈', '1', '2', '⚡']);
+  assert.deepEqual(symbols({ pendingStationId: '3' }), ['≈', '1', '2', '…']);
+  assert.deepEqual(symbols({ rejectedStationId: '2' }), ['≈', '1', '×', '⚡']);
 });

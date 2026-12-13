@@ -2,8 +2,11 @@ import { BottomSheetFlatList, BottomSheetScrollView } from '@gorhom/bottom-sheet
 import { openStationDirections } from '../../stations/utils/stationLocation';
 import type { PreviewState } from '../hooks/useStationPreview';
 import { StationPreviewDetails } from './StationPreviewDetails';
+import { useQueryClient } from '@tanstack/react-query';
+import { candidateOrder, type Estimate, type Estimates } from '../utils/manualStations';
+import { ManualTimeline, RejectedLeg } from './ManualTimeline';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useMemo } from 'react';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
@@ -14,14 +17,16 @@ import { DriverCard } from '@/src/components/layout/DriverScreen';
 import { radius, spacing, typography } from '@/src/constants/theme';
 import { formatVnd } from '@/src/lib/formatVnd';
 import { TRIP_COPY as copy } from '../constants/tripCopy';
-import type { SuggestionStation, TripPlanPreview, TripPlanProgress, TripProgressStop, TripStop, TripSuggestion } from '../types/tripWorkflow';
+import type { Coordinates, SuggestionStation, TripPlanPreview, TripPlanProgress, TripProgressStop, TripStop, TripSuggestion } from '../types/tripWorkflow';
 import { tripPlanActions } from '../utils/tripPlanActions';
 
 const distance = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
 export type SheetContent = 'stations' | 'details' | 'itinerary' | 'preview';
 
-export function TripResultsPanel({ automatic, result, content, selectedStationId, manual, progress, rejected, preview, saved,
+export function TripResultsPanel({ estimates, planExpired, sessionExpired, origin, destination, automatic, result, content, selectedStationId, manual, progress, rejected, preview, saved,
   saving, busy, error, close, select, prepare, editStops, moveStop, save, restore, showPreview, showItinerary, showList, selectedConnectorId, chooseConnector }: {
+  estimates?: Estimates; planExpired?: boolean; sessionExpired?: boolean;
+  origin?: Coordinates; destination?: Coordinates | null;
   automatic?: PreviewState;
   result: TripSuggestion['result']; content: SheetContent; selectedStationId?: string;
   manual: TripProgressStop[]; progress?: TripPlanProgress; rejected?: TripPlanProgress; preview?: TripPlanPreview;
@@ -32,15 +37,15 @@ export function TripResultsPanel({ automatic, result, content, selectedStationId
 }) {
   const colors = Colors[useColorScheme()];
   const router = useRouter();
-  const [openStation, setOpenStation] = useState<string>();
+  const cache = useQueryClient();
   const actions = tripPlanActions(result.mode, preview?.source);
   const direct = result.mode === 'NO_CHARGE_REQUIRED';
   const details = content === 'details';
   const list = details || content === 'stations';
   const stations = result.corridor_stations.length ? result.corridor_stations : result.stations;
+  const ordered = useMemo(() => candidateOrder(stations, estimates), [stations, estimates]);
   const title = details ? 'Trạm đang xem' : content === 'itinerary' ? copy.manualStops
     : content === 'preview' ? copy.preview : 'Danh sách trạm (' + stations.length + ')';
-  const selectable = result.corridor_stations ?? [];
   const connectorLabel = (connector: SuggestionStation['compatible_connectors'][number], index: number) =>
     [`Cổng ${index + 1}`, connector.code || connector.name, connector.current_type, connector.status,
       connector.connector_power_kw == null ? null : `${distance.format(connector.connector_power_kw)} kW`]
@@ -48,9 +53,15 @@ export function TripResultsPanel({ automatic, result, content, selectedStationId
 
   const status = <>
       {!!error && <ThemedText accessibilityRole="alert">{error}</ThemedText>}
-      {busy && <ThemedText>{saving ? copy.savingTrip : copy.calculating}</ThemedText>}
+      {busy && <ThemedText>{saving ? copy.savingTrip : actions.manual ? 'Đang xác minh các chặng…' : copy.calculating}</ThemedText>}
+      {actions.manual && !saved && sessionExpired && <ThemedText accessibilityRole="alert">
+        Phiên gợi ý đã hết hạn. Hãy tạo gợi ý mới để thay đổi hành trình.
+      </ThemedText>}
+      {actions.manual && content === 'stations' && <ThemedText style={styles.caption}>
+        Trạm theo tuyến gốc · ⚡ trong tầm ước tính · ≈ có thể vượt tầm · ? chưa rõ. Chỉ xác minh đường bộ khi thêm.
+      </ThemedText>}
       {rejected && <>
-        <ThemedText accessibilityRole="alert">{copy.stopUnreachable(rejected.blocked_station ?? '')}</ThemedText>
+        <RejectedLeg rejected={rejected} />
         <BaseButton secondary label={copy.backToAcceptedRoute} disabled={busy} onPress={restore} />
       </>}
       {list && stations.length === 0 &&
@@ -76,17 +87,17 @@ export function TripResultsPanel({ automatic, result, content, selectedStationId
       </Pressable>
     </View>
     {content === 'stations' ? <BottomSheetFlatList<SuggestionStation>
-      data={stations} keyExtractor={item => item.station_id} extraData={selectedStationId}
+      data={ordered} keyExtractor={item => item.station_id} extraData={selectedStationId}
       initialNumToRender={6} windowSize={5} contentContainerStyle={styles.rankedList}
       ListHeaderComponent={status}
-      renderItem={({ item }) => <RankedStationCard station={item} direct={direct}
+      renderItem={({ item }) => <RankedStationCard station={item} estimate={estimates?.get(item.station_id)} direct={direct}
         added={manual.some(stop => stop.station_id === item.station_id)}
         selected={item.station_id === selectedStationId} onSelect={() => select(item.station_id)} />}
     /> : <BottomSheetScrollView key={content + (selectedStationId ?? '')} contentContainerStyle={styles.rankedList}>
       {status}
       {station && <>
-        <RankedStationCard station={station} direct={direct} added={added} hideEstimate={!!automatic?.data || !!automatic?.error} />
-        {automatic && <StationPreviewDetails state={automatic} summary={result.trip_summary} clear={close} />}
+        <RankedStationCard station={station} estimate={estimates?.get(station.station_id)} direct={direct} added={added} hideEstimate={!!automatic?.data || !!automatic?.error} />
+        {!actions.manual && automatic && <StationPreviewDetails state={automatic} summary={result.trip_summary} clear={close} />}
         {actions.manual && added && <BaseButton label="Quản lý điểm dừng" onPress={showItinerary} />}
         {actions.manual && !added && <BaseButton secondary={!!selectedConnectorId} label="Tự động chọn cổng"
           disabled={busy} onPress={() => chooseConnector()} />}
@@ -94,7 +105,8 @@ export function TripResultsPanel({ automatic, result, content, selectedStationId
           ? <BaseButton key={port.id} secondary={(selectedConnectorId ?? (single ? station.recommended_connector?.id : undefined)) !== port.id} disabled={busy}
               label={connectorLabel(port, i)} onPress={() => chooseConnector(port.id)} />
           : <ThemedText key={port.id} style={styles.caption}>{connectorLabel(port, i)}</ThemedText>)}
-        {actions.manual && !added && <BaseButton label="Thêm vào hành trình" disabled={busy || manual.length >= 5}
+        {actions.manual && !added && <ThemedText>{manual.length >= 5 ? "Đã đủ 5 điểm dừng" : "Chưa thêm vào hành trình"}</ThemedText>}
+        {actions.manual && !added && <BaseButton label="Thêm vào hành trình" disabled={busy || sessionExpired || manual.length >= 5}
           onPress={() => editStops([...manual, { station_id: station.station_id, connector_id: selectedConnectorId }])} />}
         <View style={styles.cardActions}>
           <BaseButton secondary label="Chi tiết trạm" style={styles.compactAction}
@@ -104,51 +116,35 @@ export function TripResultsPanel({ automatic, result, content, selectedStationId
               onPress={() => openStationDirections(coordinates)} />}
         </View>
       </>}
-      {actions.manual && !list && <DriverCard>
-        {!manual.length && <BaseButton label="Chọn trạm" onPress={showList} />}
-        {progress && !preview && !rejected && <ThemedText>{copy.moreChargingNeeded}</ThemedText>}
-        <ThemedText>{copy.manualLimit}</ThemedText>
-        {progress && <ThemedText>{copy.remainingRange(distance.format(progress.remaining_range_km))}</ThemedText>}
-        {manual.map((stop, index) => {
-          const station = selectable.find((item) => item.station_id === stop.station_id);
-          const connectors = station?.compatible_connectors ?? [];
-          const selectedIndex = connectors.findIndex((connector) => connector.id === progress?.stops[index]?.connector_id);
-          return <DriverCard key={stop.station_id}>
-          <ThemedText>{index + 1}. {station?.station_name ?? stop.station_id}</ThemedText>
-          {selectedIndex >= 0 && <ThemedText>{connectorLabel(connectors[selectedIndex], selectedIndex)}</ThemedText>}
-          {progress?.stops[index] && <ThemedText>{copy.stationSoc(
-            distance.format(progress.stops[index].arrival_soc * 100),
-            distance.format(progress.stops[index].departure_soc * 100))}</ThemedText>}
-          <BaseButton secondary label={copy.moveStopUp} disabled={busy || index === 0} onPress={() => moveStop(index, -1)} />
-          <BaseButton secondary label={copy.moveStopDown} disabled={busy || index === manual.length - 1} onPress={() => moveStop(index, 1)} />
-          <BaseButton secondary label={copy.removeStop} disabled={busy}
-            onPress={() => editStops(manual.filter((item) => item.station_id !== stop.station_id))} />
-          {connectors.length > 1 && <BaseButton secondary label={copy.changeConnector} disabled={busy}
-            onPress={() => setOpenStation(openStation === stop.station_id ? undefined : stop.station_id)} />}
-          {openStation === stop.station_id && connectors.map((connector, connectorIndex) => (
-            <BaseButton key={connector.id} secondary label={connectorLabel(connector, connectorIndex)}
-              disabled={busy || connectorIndex === selectedIndex}
-              onPress={() => { setOpenStation(undefined); editStops(manual.map((item, position) =>
-                position === index ? { ...item, connector_id: connector.id } : item)); }} />
-          ))}
-        </DriverCard>;
-        })}
-      </DriverCard>}
+      {actions.manual && !list && <>
+        <ThemedText type="defaultSemiBold">Phương án đã chấp nhận · {manual.length}/5 điểm dừng</ThemedText>
+        <ManualTimeline {...{ result, origin, destination, manual, progress, busy, moveStop, editStops, select, showList, connectorLabel }} />
+      </>}
       {!list && preview && !rejected && <DriverCard tone="subtle">
         <ThemedText type="defaultSemiBold">Phương án đã được kiểm tra</ThemedText>
         <ThemedText>{distance.format(preview.distance_km)} km · {distance.format(preview.estimated_minutes)} phút · {formatVnd(preview.cost_vnd)}</ThemedText>
-        {preview.stops.map((stop, index) => <ThemedText key={index}>
+        {!actions.manual && preview.stops.map((stop, index) => <ThemedText key={index}>
           {index + 1}. {stop.station_name} · Pin {distance.format(stop.arrival_soc * 100)}% → {distance.format(stop.departure_soc * 100)}%
         </ThemedText>)}
-        <ThemedText>Pin khi đến đích {distance.format(preview.destination_soc * 100)}%</ThemedText>
-        {actions.save && (saved ? <ThemedText accessibilityLiveRegion="polite">{copy.saved}</ThemedText>
+        {!actions.manual && <ThemedText>Pin khi đến đích {distance.format(preview.destination_soc * 100)}%</ThemedText>}
+        {actions.save && (saved ? <>
+          <ThemedText accessibilityLiveRegion="polite">{copy.saved}</ThemedText>
+          <BaseButton secondary label="Xem hành trình đã lưu" onPress={() => {
+            void cache.invalidateQueries({ queryKey: ['saved-trips'] });
+            router.push('/saved-trips');
+          }} />
+        </> : planExpired ? <>
+          <ThemedText>Phương án đã hết hiệu lực.</ThemedText>
+          {!sessionExpired && <BaseButton label="Xác minh lại hành trình" disabled={busy} onPress={() => editStops(manual)} />}
+        </>
           : <BaseButton label={saving ? copy.savingTrip : copy.saveTrip} disabled={busy} onPress={save} />)}
       </DriverCard>}
     </BottomSheetScrollView>}
   </View>;
 }
 
-function RankedStationCard({ station, direct, onSelect, added, selected, hideEstimate }: {
+function RankedStationCard({ estimate, station, direct, onSelect, added, selected, hideEstimate }: {
+  estimate?: Estimate;
   station: SuggestionStation;
   direct: boolean;
   added: boolean;
@@ -189,6 +185,12 @@ function RankedStationCard({ station, direct, onSelect, added, selected, hideEst
       {added && <ThemedText style={[styles.caption, { color: colors.tint }]}>Đã thêm</ThemedText>}
       {!expanded && <Ionicons name="chevron-forward" size={16} color={colors.icon} />}
     </View>
+    {estimate && <ThemedText style={[styles.caption, { color: estimate.state === 'far' ? colors.warning : colors.icon }]}>
+      {estimate.state === 'unknown' ? 'Chưa đủ dữ liệu ước tính'
+        : (estimate.state === 'near' ? 'Trong tầm ước tính' : 'Có thể vượt tầm') +
+          ' · ' + distance.format(estimate.km!) + ' km đường chim bay từ ' + estimate.from}
+      {expanded && ' · Chưa xác minh đường bộ'}
+    </ThemedText>}
     {!!ports && <ThemedText style={styles.caption}>{ports}</ThemedText>}
     {!hideEstimate && !!metrics && <ThemedText style={styles.metrics}>Ước tính · {metrics}</ThemedText>}
     {expanded && <View style={[styles.expanded, { borderTopColor: colors.outline }]}>

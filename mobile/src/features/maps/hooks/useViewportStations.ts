@@ -1,3 +1,4 @@
+import { distanceKm } from '../utils/distanceKm';
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type { MapRegion as Region } from '../utils/mapRegion';
@@ -38,12 +39,7 @@ const west = (r: Region) => wrap(r.longitude - r.longitudeDelta / 2);
 const east = (r: Region) => wrap(r.longitude + r.longitudeDelta / 2);
 const empty: Station[] = [];
 
-export function distanceKm(lat: number, lng: number, otherLat: number, otherLng: number) {
-  const rad = Math.PI / 180;
-  const a = Math.sin((otherLat - lat) * rad / 2) ** 2
-    + Math.cos(lat * rad) * Math.cos(otherLat * rad) * Math.sin((otherLng - lng) * rad / 2) ** 2;
-  return 6371 * 2 * Math.asin(Math.sqrt(Math.min(1, a)));
-}
+export { distanceKm };
 
 export function isTooWide(region: Region) {
   return region.latitudeDelta > 2 || region.longitudeDelta > 2

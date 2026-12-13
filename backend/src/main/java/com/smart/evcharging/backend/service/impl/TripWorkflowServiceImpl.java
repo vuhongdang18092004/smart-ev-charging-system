@@ -107,7 +107,11 @@ public class TripWorkflowServiceImpl implements TripWorkflowService {
         }
         var stops = request.stops().stream()
                 .map(stop -> new TripPlanRequest.Stop(stop.stationId(), stop.connectorId())).toList();
-        return calculatePlan(email, new TripPlanRequest(request.suggestionId(), request.source(), stops), computation, true);
+        try {
+            return calculatePlan(email, new TripPlanRequest(request.suggestionId(), request.source(), stops), computation, true);
+        } catch (VietMapClient.ProviderQuotaExceeded ex) {
+            throw new CustomBusinessException(ErrorCodes.TRIP_MAP_QUOTA, HttpStatus.SERVICE_UNAVAILABLE);
+        }
     }
 
     private Progress calculatePlan(String email, TripPlanRequest request, Computation computation, boolean allowPartial) {
@@ -166,7 +170,8 @@ public class TripWorkflowServiceImpl implements TripWorkflowService {
         var preview = new Preview(id, request.source(), List.copyOf(geometry), distance, driving, charging,
                 driving + charging, charged, cost, destinationSoc, List.copyOf(stops));
         previews.put(id, email, new SaveCandidate(computation, preview));
-        return new Progress(preview.polyline(), List.of(), remainingRange, null, preview.stops(), preview);
+        return new Progress(preview.polyline(), List.of(), remainingRange, null, preview.stops(), preview,
+                new LastLeg(last.distanceKm(), last.minutes(), 0, destinationSoc, energy.reserveSoc(), distance));
     }
 
     private record PortCharge(Port port, FeasibilityChecker.Charging charge) {}
@@ -181,7 +186,11 @@ public class TripWorkflowServiceImpl implements TripWorkflowService {
         var beyond = new ArrayList<Point>();
         beyond.add(split.point());
         beyond.addAll(leg.points().subList(split.segmentIndex() + 1, leg.points().size()));
-        return new Progress(List.copyOf(reachable), List.copyOf(beyond), range, blockedStation, List.copyOf(stops), null);
+        double arrival = energy.socAfter(soc, leg.distanceKm());
+        var last = new LastLeg(leg.distanceKm(), leg.minutes(), Math.max(0, leg.distanceKm() - range),
+                arrival < 0 ? null : arrival, energy.reserveSoc(),
+                stops.stream().mapToDouble(Stop::distanceKm).sum() + leg.distanceKm());
+        return new Progress(List.copyOf(reachable), List.copyOf(beyond), range, blockedStation, List.copyOf(stops), null, last);
     }
 
     private static double remainingRange(Energy energy, double soc) {

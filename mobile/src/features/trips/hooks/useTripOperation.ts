@@ -11,7 +11,7 @@ export function useTripOperation(onQuotaRejected?: () => void) {
   const active = useRef(false);
   const [error, setError] = useState('');
 
-  async function run(operation: 'suggest' | 'preview' | 'save', action: () => Promise<void>, fallback: string) {
+  async function run(operation: 'suggest' | 'preview' | 'progress' | 'save', action: () => Promise<void>, fallback: string) {
     if (active.current) return;
     active.current = true;
     setError('');
@@ -25,7 +25,13 @@ export function useTripOperation(onQuotaRejected?: () => void) {
       const kind = failure instanceof SuggestionInputError ? 'input-validation'
         : failure instanceof SuggestionResponseError ? 'response-validation' : details.kind;
       const message = failure instanceof ApiError
-        ? tripErrorMessage(failure.code) ?? (failure.status === 404 && operation !== 'suggest' ? copy.previewExpired : fallback)
+        ? operation === 'progress' && failure.code === 'error.trip-plan-invalid'
+          ? 'Trạm hoặc cổng sạc không còn phù hợp, hoặc thiếu dữ liệu giá và công suất. Hãy kiểm tra lại.'
+          : failure.kind === 'network' ? 'Mất kết nối mạng. Hãy kiểm tra kết nối và thử lại.'
+          : failure.kind === 'timeout' ? 'Yêu cầu quá thời gian chờ. Hãy thử lại.'
+          : operation === 'save' && failure.code === 'error.trip-preview-not-found'
+          ? 'Phương án đã hết hiệu lực. Hãy xác minh lại trước khi lưu.'
+          : tripErrorMessage(failure.code) ?? (failure.status === 404 && operation !== 'suggest' ? copy.previewExpired : fallback)
         : failure instanceof Error ? failure.message : fallback;
       log.warn('operation failed', { ...details, kind, operation });
       log.debug('mapped error to UI', { kind, operation, ui: message === fallback ? 'fallback' : 'specific' });
@@ -44,6 +50,7 @@ export function tripErrorMessage(code?: string) {
     case 'error.too-many-attempts': return 'Bạn đã xem quá nhiều tuyến. Vui lòng đợi một phút.';
     case 'error.trip-preview-not-found': return copy.previewExpired;
     case 'error.trip-plan-invalid': return copy.planInvalid;
+    case 'error.trip-map-quota': return 'Dịch vụ bản đồ đã hết hạn mức tính tuyến. Hãy thử lại sau.';
     case 'error.suggestion-map-unavailable':
     case 'error.suggestion-map-auth':
       return copy.mapUnavailable;

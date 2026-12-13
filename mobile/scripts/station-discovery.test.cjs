@@ -19,6 +19,7 @@ function load(relative, mocks = {}) {
 function setup(list = () => assert.fail('unexpected API call'), queryResult = {}) {
   const cache = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   const helpers = load('maps/hooks/useViewportStations.ts', {
+    '../utils/distanceKm': load('maps/utils/distanceKm.ts'),
     react: { useMemo: (fn) => fn(), useState: () => [], useEffect: () => {} },
     '@tanstack/react-query': { useQueryClient: () => cache, useQuery: (options) => ({ options, ...queryResult }) },
     '@/src/features/stations/services/stationService': { stationService: { list } },

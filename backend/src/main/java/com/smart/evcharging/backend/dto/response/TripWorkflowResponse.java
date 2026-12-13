@@ -15,7 +15,10 @@ public final class TripWorkflowResponse {
             Segment segment, List<Point> polyline, double distanceKm, double driveTimeMin,
             boolean energyFeasible, Double socOnArrival, double totalDistanceKm, double totalDriveTimeMin) {}
     public record Progress(List<Point> reachable, List<Point> beyondReserve, double remainingRangeKm,
-            String blockedStation, List<Stop> stops, Preview preview) {}
+            String blockedStation, List<Stop> stops, Preview preview, LastLeg lastLeg) {}
+    // Last attempted road segment, ending at B or at the first blocked station.
+    public record LastLeg(double distanceKm, double drivingMinutes, double excessKm,
+            Double arrivalSoc, double reserveSoc, double totalDistanceKm) {}
     public record Preview(UUID planId, Source source, List<Point> polyline, double distanceKm, double drivingMinutes,
             double chargingMinutes, double estimatedMinutes, double energyKwh, BigDecimal costVnd,
             double destinationSoc, List<Stop> stops) {}
