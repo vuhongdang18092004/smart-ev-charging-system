@@ -65,7 +65,7 @@ public class SecurityConfig {
                         .requestMatchers(BLOG_MANAGEMENT).hasAnyRole("ADMIN", "OPERATOR")
                         .requestMatchers("/api/auth/me").hasAnyRole("ADMIN", "OPERATOR", "DRIVER")
                         .requestMatchers(HttpMethod.POST, "/api/operators").denyAll()
-                        .requestMatchers(HttpMethod.POST, TRIP_SUGGESTION, STATION_SUGGESTION, SAVE_TRIP, PREVIEW_TRIP, TRIP_PROGRESS).hasRole("DRIVER")
+                        .requestMatchers(HttpMethod.POST, TRIP_SUGGESTION, STATION_SUGGESTION, STATION_SUGGESTION + "/route", SAVE_TRIP, PREVIEW_TRIP, TRIP_PROGRESS).hasRole("DRIVER")
                         .requestMatchers(HttpMethod.POST, "/api/feedback/images").hasRole("DRIVER")
                         .requestMatchers(HttpMethod.GET, "/api/stations/*/reviews/me").hasRole("DRIVER")
                         .requestMatchers(HttpMethod.POST, "/api/stations/*/reviews", "/api/stations/*/reports")
@@ -91,14 +91,14 @@ public class SecurityConfig {
         provider.setPasswordEncoder(PasswordEncoderFactories.createDelegatingPasswordEncoder());
 
         return base(http)
-                .securityMatcher(TRIP_SUGGESTION, STATION_SUGGESTION, SAVE_TRIP, PREVIEW_TRIP, TRIP_PROGRESS,
+                .securityMatcher(TRIP_SUGGESTION, STATION_SUGGESTION, STATION_SUGGESTION + "/route", SAVE_TRIP, PREVIEW_TRIP, TRIP_PROGRESS,
                         BLOG_MANAGEMENT, "/api/brands/**", "/api/vehicles-infor/**", "/api/user-vehicles/**", "/api/vehicle-options/**")
                 .authenticationManager(new ProviderManager(provider))
                 .authorizeHttpRequests(rules -> rules
                         .requestMatchers(HttpMethod.POST, BLOG_APPROVE, BLOG_REJECT).hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, BLOG_SUBMIT).hasRole("OPERATOR")
                         .requestMatchers(BLOG_MANAGEMENT, "/api/brands/**", "/api/vehicles-infor/**").hasAnyRole("ADMIN", "OPERATOR")
-                        .requestMatchers(HttpMethod.POST, TRIP_SUGGESTION, STATION_SUGGESTION, SAVE_TRIP, PREVIEW_TRIP, TRIP_PROGRESS)
+                        .requestMatchers(HttpMethod.POST, TRIP_SUGGESTION, STATION_SUGGESTION, STATION_SUGGESTION + "/route", SAVE_TRIP, PREVIEW_TRIP, TRIP_PROGRESS)
                                 .hasRole(DomainValues.DRIVER_AUTHORITY)
                         .requestMatchers("/api/user-vehicles/**").hasRole(DomainValues.DRIVER_AUTHORITY)
                         .requestMatchers(HttpMethod.GET, "/api/vehicle-options").hasRole(DomainValues.DRIVER_AUTHORITY)

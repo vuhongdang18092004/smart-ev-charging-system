@@ -9,10 +9,22 @@ export const SUGGESTION_MODES = [
 const connector = z.looseObject({ id: z.uuid() });
 const station = z.looseObject({
   ...coordinatesSchema.partial().shape,
+  price_per_kwh: z.number().nullable().optional(),
+  operator_name: z.string().optional(),
+  operational_status: z.string().optional(),
+  compatible_connector_count: z.number().int().optional(),
+  available_compatible_connector_count: z.number().int().optional(),
+  effective_charging_power_kw: z.number().nullable().optional(),
+  distance_along_route_km: z.number().nullable().optional(),
+  distance_to_route_km: z.number().nullable().optional(),
+  detour_km: z.number().nullable().optional(),
+  wsm_score: z.number().nullable().optional(),
+  estimation_quality: z.string().optional(),
   station_id: z.uuid(),
   station_name: z.string(),
   address: z.string(),
   compatible_connectors: z.array(connector.extend({
+    status: z.string().optional(), current_type: z.string().optional(),
     name: z.string(), code: z.string().nullable(), connector_power_kw: z.number().nullable().optional(),
   })),
   recommended_connector: connector.nullable(),
@@ -36,6 +48,12 @@ export const tripSuggestionResponseSchema = z.object({
     result: z.looseObject({
       mode: z.enum(SUGGESTION_MODES),
       trip_summary: z.looseObject({
+        direct_drive_time_min: z.number().nullable().optional(),
+        minimum_charging_stops: z.number().int().optional(),
+        soc_at_destination: z.number().nullable().optional(),
+        remaining_range_km: z.number().nullable().optional(),
+        initial_soc: z.number().optional(),
+        reserve_soc: z.number().optional(),
         initial_range_km: z.number(),
         direct_distance_km: z.number().nullable(),
       }),

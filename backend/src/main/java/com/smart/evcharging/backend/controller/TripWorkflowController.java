@@ -25,6 +25,12 @@ public class TripWorkflowController extends BaseController {
         return ok(trips.suggest(driver.getName(), request, locale));
     }
 
+    @PostMapping("/suggestions/stations/route")
+    public ResponseEntity<ApiResponse<StationRoutePreview>> stationRoute(Principal driver,
+            @Valid @RequestBody TripPlanRequest.StationRoute request) {
+        return ok(trips.stationRoute(driver.getName(), request));
+    }
+
     @PostMapping("/trips/preview")
     public ResponseEntity<ApiResponse<Preview>> preview(Principal driver, @Valid @RequestBody TripPlanRequest request) {
         return ok(trips.preview(driver.getName(), request));

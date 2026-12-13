@@ -30,6 +30,20 @@ class VietMapClientTest {
     }
 
     @Test
+    void identifiesOnlyExplicitMissingEndpointsOnFailedRoutes() throws Exception {
+        for (int i = 0; i < 3; i++) {
+            String body = """
+                {"code":"ERROR_UNKNOWN","paths":[],"messages":"Cannot find point %d: private"}
+                """.formatted(i);
+            doReturn(response(200, body)).when(http).send(any(), any(HttpResponse.BodyHandler.class));
+            var error = assertThrows(CustomBusinessException.class, () -> client.route(A, B));
+            assertEquals(List.of("error.route-start-unreachable", "error.route-end-unreachable",
+                    "error.route-provider-unknown").get(i), error.getCode());
+            assertFalse(error.getMessage().contains("private"));
+        }
+    }
+
+    @Test
     void decodesRouteCoordinateOrderAndUnits() throws Exception {
         doReturn(response(200,"""
                 {"code":"OK","paths":[{"distance":215000,"time":7200000,"points":{"coordinates":[[106,10],[108,10]]}}]}

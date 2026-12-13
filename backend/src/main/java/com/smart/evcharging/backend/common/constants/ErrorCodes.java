@@ -24,6 +24,9 @@ public final class ErrorCodes {
     public static final String SUGGESTION_COMPATIBILITY_UNKNOWN = "error.suggestion-compatibility-unknown";
     public static final String SUGGESTION_MAP_UNAVAILABLE = "error.suggestion-map-unavailable";
     public static final String SUGGESTION_MAP_AUTH = "error.suggestion-map-auth";
+    public static final String ROUTE_START_UNREACHABLE = "error.route-start-unreachable";
+    public static final String ROUTE_END_UNREACHABLE = "error.route-end-unreachable";
+    public static final String ROUTE_PROVIDER_UNKNOWN = "error.route-provider-unknown";
     public static final String SUGGESTION_MAP_INVALID = "error.suggestion-map-invalid";
     public static final String SUGGESTION_MAP_TIMEOUT = "error.suggestion-map-timeout";
     public static final String SUGGESTION_UNREACHABLE = "error.suggestion-unreachable";

@@ -22,11 +22,22 @@ Mức pin dự phòng tùy chỉnh từ 0 đến 0,50. Pin mục tiêu phải l�
 
 Phản hồi `data` gồm `suggestion_id` tạm và `result` theo định dạng của thuật toán, gồm tóm tắt, kết quả xếp hạng và hình học tuyến nếu có đích. Luồng tính toán không ghi bảng hành trình.
 
+## Xem tuyến đến trạm đã gợi ý
+
+Tài xế gửi `POST /api/v1/suggestions/stations/route` với `{"suggestion_id":"<UUID>","station_id":"<UUID>"}`. Backend lấy điểm đầu chặng từ phiên còn hiệu lực của tài xế, kiểm tra trạm thuộc kết quả xếp hạng, còn quyền truy cập, có cổng tương thích và tọa độ chưa thay đổi. Không nhận tọa độ từ client.
+
+- `NEARBY` trả chặng A → S (`ORIGIN_TO_STATION`).
+- `NO_CHARGE_REQUIRED` trả chặng B → S (`DESTINATION_TO_STATION`). Tuyến A → B vẫn là hành trình chính. Backend dùng SOC tại B để kiểm tra quãng đường thực tế đến S.
+
+Kết quả gồm `suggestion_id`, `station_id`, `mode`, `segment`, `polyline`, `distance_km`, `drive_time_min`, `total_distance_km`, `total_drive_time_min`, `energy_feasible` và `soc_on_arrival` (null nếu không thể đến trạm vì hết pin). Tổng bao gồm cả A → B nếu đi qua B. Chặng xem thêm vẫn được hiển thị kèm cảnh báo nếu vi phạm pin dự phòng. Endpoint này không cấp `plan_id`.
+
+Xem chặng đến trạm và xem phương án một trạm dùng chung giới hạn 30 yêu cầu/phút/tài xế trên mỗi tiến trình, độc lập với quota gợi ý. Mobile chờ 400 ms khi chọn trạm và dùng lại dữ liệu hiển thị trong 3 phút theo phiên, trạm và cổng. Không tự gửi lại yêu cầu gợi ý khi nhận 404.
+
 ## Xem trước và lưu hành trình
 
 Trong chế độ `MULTI_STOP_REQUIRED`, mobile gửi `POST /api/v1/trips/progress` ngay khi thêm hoặc chỉnh danh sách có từ 1 đến 5 điểm dừng. API yêu cầu `source=manual` và `station_id` cho mỗi điểm dừng. `connector_id` là tùy chọn. Khi thiếu, backend ưu tiên cổng tương thích đang rảnh rồi chọn công suất sạc hiệu dụng cao hơn trong các cổng đủ dữ liệu tính sạc. Khi có `connector_id`, backend kiểm tra và dùng cổng được chỉ định. Kết quả gồm `reachable`, `beyond_reserve`, `remaining_range_km` và các điểm dừng đã kiểm tra. Nếu một chặng đến trạm vượt tầm pin, `blocked_station` cho biết trạm bị chặn. Nếu chỉ chặng cuối đến đích vượt tầm pin, ứng dụng giữ các trạm đã chọn để người lái có thể thêm trạm tiếp theo. Backend chỉ cấp `preview.plan_id` khi toàn bộ hành trình khả thi. Người lái xác nhận lưu ở bước riêng.
 
-1. Gọi `POST /api/v1/trips/preview` với `suggestion_id`, `source` và `stops`. Phương án `suggested` chấp nhận cổng được đề xuất hoặc danh sách rỗng cho phương án đi thẳng. Phương án `manual` chỉ nhận với kết quả `MULTI_STOP_REQUIRED` do Backend tính và có từ 2 đến 5 cặp `station_id`, `connector_id` theo thứ tự muốn ghé. Các phương án lưu cần có điểm đến.
+1. Gọi `POST /api/v1/trips/preview` với `suggestion_id`, `source` và `stops`. Phương án `suggested` chấp nhận một cổng tương thích thuộc trạm trong kết quả một điểm dừng và được kiểm tra lại khi xem trước. Danh sách rỗng cho phương án đi thẳng dùng lại tuyến A → B đã có. Phương án `manual` chỉ nhận với kết quả `MULTI_STOP_REQUIRED` do Backend tính và có từ 2 đến 5 cặp `station_id`, `connector_id` theo thứ tự muốn ghé. Các phương án lưu cần có điểm đến.
 2. Backend tính Route cho từng chặng, kiểm tra quyền dùng trạm và chuẩn cổng, rồi tính pin, thời gian và chi phí. Backend trả `plan_id`, hình học và chỉ số đã tính để tài xế xác nhận. Xem trước dùng Route thực tế theo từng chặng nên các chỉ số có thể khác ước tính Matrix ban đầu.
 3. Gọi `POST /api/v1/trips` với `{"plan_id":"..."}` sau khi người dùng xác nhận. Chỉ bản xem trước thủ công có mode `MULTI_STOP_REQUIRED` được lưu. Backend dùng bản xem trước đã xác thực của tài xế để ghi một `trips`, một `route_plans` và các `route_stops` trong cùng transaction. API trả HTTP 201 với `trip_id` và `route_plan_id`.
 

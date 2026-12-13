@@ -13,6 +13,12 @@ public record TripPlanRequest(@NotNull UUID suggestionId, @NotNull Source source
     public record Progress(@NotNull UUID suggestionId, @NotNull Source source,
             @NotNull @Size(min = 1, max = 5) List<@NotNull @Valid ProgressStop> stops) {}
     public record ProgressStop(@NotNull UUID stationId, UUID connectorId) {}
+    public record StationRoute(@NotNull UUID suggestionId, @NotNull UUID stationId) {
+        @JsonAnySetter
+        public void rejectUnexpectedField(String name, Object value) {
+            throw new IllegalArgumentException("Unexpected route request property");
+        }
+    }
     public record Save(@NotNull UUID planId) {
         @JsonAnySetter
         public void rejectUnexpectedField(String name, Object value) {

@@ -21,12 +21,23 @@ export type TripProgressStop = { station_id: string; connector_id?: string };
 export type TripProgressInput = Omit<TripPlanInput, 'stops' | 'source'> & { source: 'manual'; stops: TripProgressStop[] };
 
 export interface SuggestionStation {
+  price_per_kwh?: number | null;
+  operator_name?: string;
+  operational_status?: string;
+  compatible_connector_count?: number;
+  available_compatible_connector_count?: number;
+  effective_charging_power_kw?: number | null;
+  distance_along_route_km?: number | null;
+  distance_to_route_km?: number | null;
+  detour_km?: number | null;
+  wsm_score?: number | null;
+  estimation_quality?: string;
   latitude?: number;
   longitude?: number;
   station_id: string;
   station_name: string;
   address: string;
-  compatible_connectors: { id: string; name: string; code: string | null; connector_power_kw?: number | null }[];
+  compatible_connectors: { id: string; name: string; code: string | null; status?: string; current_type?: string; connector_power_kw?: number | null }[];
   recommended_connector: { id: string } | null;
   distance_from_origin_km: number | null;
   geographic_distance_from_destination_km?: number | null;
@@ -46,7 +57,16 @@ export interface TripSuggestion {
   result: {
     mode: 'NEARBY' | 'NO_CHARGE_REQUIRED' | 'SINGLE_STOP_POSSIBLE' | 'MULTI_STOP_REQUIRED'
       | 'NO_FEASIBLE_SINGLE_STOP' | 'INSUFFICIENT_INITIAL_RANGE';
-    trip_summary: { initial_range_km: number; direct_distance_km: number | null };
+    trip_summary: {
+      initial_range_km: number;
+      direct_distance_km: number | null;
+      direct_drive_time_min?: number | null;
+      minimum_charging_stops?: number;
+      soc_at_destination?: number | null;
+      remaining_range_km?: number | null;
+      initial_soc?: number;
+      reserve_soc?: number;
+    };
     polyline: Coordinates[];
     battery_reserve_point?: (Coordinates & { segment_index: number }) | null;
     stations: SuggestionStation[];

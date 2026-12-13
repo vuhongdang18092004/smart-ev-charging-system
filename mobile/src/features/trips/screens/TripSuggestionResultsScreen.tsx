@@ -1,34 +1,30 @@
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { TripResultsSheet, type SheetPosition } from '../components/TripResultsSheet';
+import { BackHandler, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { TripMapControls } from '../components/TripMapControls';
+import { TripSummaryCard } from '../components/TripSummaryCard';
+import { TripResultsPanel, type SheetContent } from '../components/TripResultsPanel';
+import { useCurrentPosition } from '../../maps/hooks/useCurrentPosition';
+import type { CameraCommand } from '../components/TripRouteMap';
 import { ThemedText } from '@/components/themed-text';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { BaseButton } from '@/src/components/base/BaseButton';
-import { DriverCard, DriverScreen } from '@/src/components/layout/DriverScreen';
-import { radius, spacing, typography } from '@/src/constants/theme';
-import { formatVnd } from '@/src/lib/formatVnd';
 import { createDevLogger } from '@/src/lib/logging/devLogger';
 import { TRIP_COPY as copy } from '../constants/tripCopy';
+import { useStationPreview } from '../hooks/useStationPreview';
 import { useTripOperation } from '../hooks/useTripOperation';
 import { SuggestionResponseError, tripWorkflowService as service } from '../services/tripWorkflowService';
-import type { SuggestionStation, TripPlanPreview, TripPlanProgress, TripProgressStop, TripStop } from '../types/tripWorkflow';
+import type { TripPlanPreview, TripPlanProgress, TripProgressStop, TripStop } from '../types/tripWorkflow';
 import { tripPlanActions } from '../utils/tripPlanActions';
-import { suggestionResultKey, type SuggestionSession } from '../utils/suggestionSession';
+import { sessionLifetime, suggestionResultKey, type SuggestionSession } from '../utils/suggestionSession';
 import { TripRouteMap } from '../components/TripRouteMap';
 
-const distance = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
 const log = createDevLogger('TripSuggestion');
-const messages = {
-  NEARBY: copy.nearby,
-  NO_CHARGE_REQUIRED: copy.direct,
-  SINGLE_STOP_POSSIBLE: copy.stopPossible,
-  MULTI_STOP_REQUIRED: copy.multiStop,
-  NO_FEASIBLE_SINGLE_STOP: copy.noSingleStop,
-  INSUFFICIENT_INITIAL_RANGE: copy.insufficient,
-};
 
 export function TripSuggestionResultsScreen() {
   const router = useRouter();
@@ -37,17 +33,86 @@ export function TripSuggestionResultsScreen() {
     queryKey: suggestionResultKey(id ?? ''),
     queryFn: skipToken,
   });
-  return <DriverScreen insetTop={false}>
+  const colors = Colors[useColorScheme()];
+  return <SafeAreaView edges={['left', 'right', 'bottom']} style={{ flex: 1, backgroundColor: colors.background }}>
     {data ? <SuggestionResults key={data.suggestion.suggestion_id} session={data} />
       : <>
         <ThemedText>{copy.resultsUnavailable}</ThemedText>
         <BaseButton label={copy.backToHome} onPress={() => router.dismissTo('/')} />
       </>}
-  </DriverScreen>;
+  </SafeAreaView>;
 }
 
-function SuggestionResults({ session: { suggestion: current, hasDestination } }: { session: SuggestionSession }) {
-  const router = useRouter();
+function SuggestionResults({ session }: { session: SuggestionSession }) {
+  const { suggestion: current, hasDestination, origin, destination, searchRadiusKm } = session;
+  const result = current.result;
+  const manualMode = result.mode === 'MULTI_STOP_REQUIRED';
+  const planExpiresAt = useRef(0);
+  const gps = useCurrentPosition();
+  const [summaryExpanded, setExpanded] = useState(false);
+  const [topPadding, setTopPadding] = useState<number>();
+  const [height, setHeight] = useState(0);
+  const [settled, setSettled] = useState({ position: 'closed' as SheetPosition, height: 0, container: 0 });
+  const [fromList, setFromList] = useState(false);
+  const [command, setCommand] = useState<CameraCommand>();
+  const [selectedStationId, setSelectedStationId] = useState<string>();
+  const [selectedConnectorId, chooseConnector] = useState<string>();
+  const [sheetContent, setContent] = useState<SheetContent>('stations');
+  const [sheetPosition, setPosition] = useState<SheetPosition>('closed');
+  const [blockedId, setBlockedId] = useState<string>();
+  // A late response may update the accepted plan but must not reopen a dismissed sheet.
+  const selectionRevision = useRef(0);
+  const open = useCallback((content: SheetContent) => {
+    setExpanded(false);
+    setContent(content);
+    setPosition(content === 'stations' ? 'collapsed' : 'expanded');
+  }, []);
+  const clearSelection = useCallback(() => {
+    if (manualMode) return;
+    setSelectedStationId(undefined);
+    chooseConnector(undefined);
+    setCommand({ target: 'fit' });
+  }, [manualMode]);
+  const close = useCallback(() => {
+    selectionRevision.current++;
+    setPosition('closed');
+    clearSelection();
+  }, [clearSelection]);
+  useFocusEffect(useCallback(() => {
+    if (sheetPosition === 'closed') return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (sheetContent === 'details' && fromList) open('stations');
+      else close();
+      return true;
+    });
+    return () => back.remove();
+  }, [sheetPosition, sheetContent, fromList, open, close]));
+
+  const onSettled = (position: SheetPosition, top: number) => {
+    if (position === 'closed') {
+      selectionRevision.current++;
+      if (sheetPosition !== 'closed') clearSelection();
+    }
+    setSettled({ position, container: height, height: position === 'closed' ? 0 : Math.max(0, height - top) });
+    setPosition(position);
+    if (position === 'expanded') setExpanded(false);
+  };
+  const sheetHeight = settled.container === height ? settled.height
+    : height * (settled.position === 'expanded' ? 0.6 : settled.position === 'collapsed' ? 0.35 : 0);
+  const compact = height - sheetHeight < 440 || summaryExpanded;
+  const select = useCallback((id: string, viaList = false) => {
+    setFromList(viaList);
+    selectionRevision.current++;
+    setSelectedStationId(id);
+    if (id !== selectedStationId || manualMode) chooseConnector(undefined);
+    open('details');
+    setCommand({ target: 'station' });
+  }, [open, selectedStationId, manualMode]);
+  const automatic = useStationPreview(session, sheetContent === 'details' && sheetPosition !== 'closed'
+    ? selectedStationId : undefined, selectedConnectorId);
+  const activeRoute = automatic.data;
+  const previewCommand = useMemo<CameraCommand | undefined>(() =>
+    activeRoute && command?.target === 'station' ? { target: 'fit' } : command, [activeRoute, command]);
   const previewMutation = useMutation({ mutationFn: service.preview });
   const progressMutation = useMutation({ mutationFn: service.progress });
   const saving = useMutation({ mutationFn: service.save });
@@ -55,28 +120,34 @@ function SuggestionResults({ session: { suggestion: current, hasDestination } }:
   const [manual, setManual] = useState<TripProgressStop[]>([]);
   const [progress, setProgress] = useState<TripPlanProgress>();
   const [rejected, setRejected] = useState<TripPlanProgress>();
-  const [openStation, setOpenStation] = useState<string>();
   const [saved, setSaved] = useState(false);
   const { run, error } = useTripOperation();
   const busy = previewMutation.isPending || progressMutation.isPending || saving.isPending;
-  const result = current.result;
   const actions = tripPlanActions(result.mode, preview?.source);
-  const direct = result.mode === 'NO_CHARGE_REQUIRED';
 
   function prepare(stops: TripStop[]) {
-    if (!hasDestination) return;
+    if (!hasDestination || result.mode !== 'NO_CHARGE_REQUIRED' || stops.length) return;
     void run('preview', async () => {
       setPreview(undefined);
       setSaved(false);
+      const revision = selectionRevision.current;
       const verified = await previewMutation.mutateAsync({ suggestion_id: current.suggestion_id, source: 'suggested', stops });
+      if (selectionRevision.current !== revision) return;
       if (!verified?.plan_id || verified.source !== 'suggested') throw new SuggestionResponseError(copy.calculationFailed);
-      log.debug('plan verified', { mode: current.result.mode, source: verified.source, stops: verified.stops });
+      log.debug('plan verified', { mode: current.result.mode, source: verified.source });
       setPreview(verified);
+      setSelectedStationId(stops[0]?.station_id);
+      open('preview');
+      setCommand({ target: 'fit' });
     }, copy.calculationFailed);
   }
 
   function save() {
     if (!actions.save || !preview || saved) return;
+    if (Date.now() >= planExpiresAt.current) {
+      editStops(manual);
+      return;
+    }
     void run('save', async () => {
       await saving.mutateAsync(preview.plan_id);
       setSaved(true);
@@ -84,24 +155,37 @@ function SuggestionResults({ session: { suggestion: current, hasDestination } }:
   }
 
   function editStops(stops: TripProgressStop[]) {
+    if (new Set(stops.map(stop => stop.station_id)).size !== stops.length) return;
+    const revision = selectionRevision.current;
     void run('preview', async () => {
       setRejected(undefined);
+      setBlockedId(undefined);
       if (stops.length === 0) {
         setProgress(undefined);
         setPreview(undefined);
       } else {
+        const deadline = Date.now() + sessionLifetime;
         const updated = await progressMutation.mutateAsync({
           suggestion_id: current.suggestion_id, source: 'manual', stops,
         });
         if (updated.blocked_station) {
+          setBlockedId(stops[updated.stops.length]?.station_id);
           setRejected(updated);
+          if (revision === selectionRevision.current) {
+            open('itinerary');
+            setCommand({ target: 'fit' });
+          }
           return;
         }
+        planExpiresAt.current = deadline;
         setProgress(updated);
         setPreview(updated.preview ?? undefined);
       }
       setManual(stops);
-      setOpenStation(undefined);
+      if (revision === selectionRevision.current) {
+        open('itinerary');
+        setCommand({ target: 'fit' });
+      }
       setSaved(false);
     }, copy.calculationFailed);
   }
@@ -114,11 +198,9 @@ function SuggestionResults({ session: { suggestion: current, hasDestination } }:
     editStops(reordered);
   }
 
-  const selectable = result.corridor_stations ?? [];
-  const connectorLabel = (connector: SuggestionStation['compatible_connectors'][number], index: number) =>
-    [`Cổng ${index + 1}`, connector.code || connector.name,
-      connector.connector_power_kw == null ? null : `${distance.format(connector.connector_power_kw)} kW`]
-      .filter(Boolean).join(' · ');
+  const previewStation = preview?.stops[0];
+  const routeView = rejected ? 'rejected' : progress ? 'accepted'
+    : preview && (!previewStation || selectedStationId === previewStation.station_id) ? 'preview' : 'base';
   const mapProgress = rejected ?? progress;
   const reserve = result.battery_reserve_point;
   const route = useMemo(() => {
@@ -126,154 +208,48 @@ function SuggestionResults({ session: { suggestion: current, hasDestination } }:
       points: [...mapProgress.reachable, ...mapProgress.beyond_reserve],
       reachable: mapProgress.reachable, beyondReserve: mapProgress.beyond_reserve,
     };
+    if (activeRoute) return {
+      points: result.mode === 'NO_CHARGE_REQUIRED' ? result.polyline : activeRoute.polyline,
+      extension: result.mode === 'NO_CHARGE_REQUIRED' ? activeRoute.polyline : undefined,
+      previewStationId: selectedStationId,
+    };
+    if (routeView === 'preview' && preview) return { points: preview.polyline };
     const points = result.polyline;
-    if (!reserve) return { points };
+    if (!actions.manual || !reserve) return { points };
     return { points, reachable: [...points.slice(0, reserve.segment_index + 1), reserve],
       beyondReserve: [reserve, ...points.slice(reserve.segment_index + 1)] };
-  }, [mapProgress, reserve, result.polyline]);
+  }, [mapProgress, reserve, result.polyline, preview, actions.manual, routeView, result.mode, activeRoute, selectedStationId]);
 
-  return (
-    <>
-      <DriverCard style={styles.overview}>
-      {!!error && <ThemedText accessibilityRole="alert">{error}</ThemedText>}
-      <ThemedText type="subtitle">{messages[result.mode]}</ThemedText>
-      <ThemedText>Tầm chạy ban đầu {distance.format(result.trip_summary.initial_range_km)} km
-        {result.trip_summary.direct_distance_km == null ? '' : ` · Tuyến trực tiếp ${distance.format(result.trip_summary.direct_distance_km)} km`}</ThemedText>
-      {actions.manual ? <>
-        <TripRouteMap {...route} stations={selectable} stops={mapProgress?.stops}
-          endLabel={rejected?.blocked_station ?? undefined} />
-        <ThemedText>{copy.rangeLegend}</ThemedText>
-        {progress && !progress.preview && !rejected && <ThemedText>{copy.moreChargingNeeded}</ThemedText>}
-        {rejected && <>
-          <ThemedText accessibilityRole="alert">{copy.stopUnreachable(rejected.blocked_station ?? '')}</ThemedText>
-          <BaseButton secondary label={copy.backToAcceptedRoute} disabled={busy} onPress={() => setRejected(undefined)} />
-        </>}
-      </> : !preview && result.polyline.length > 1 && <TripRouteMap points={result.polyline} stations={result.stations} compact />}
-      {(actions.manual ? selectable.length : result.stations.length) === 0 && result.mode !== 'NO_FEASIBLE_SINGLE_STOP' &&
-        <ThemedText>{direct ? copy.emptyDestination : copy.emptySuggestions}</ThemedText>}
-      {direct && hasDestination &&
-        <BaseButton secondary label={copy.directPreview} disabled={busy} onPress={() => prepare([])} />}
-      </DriverCard>
-      {result.stations.length > 0 && <View style={styles.rankedList}>
-        {direct && <ThemedText type="subtitle">{copy.destinationStations}</ThemedText>}
-        {result.stations.map((station) => {
-          const connector = station.recommended_connector;
-          const canPreview = hasDestination && result.mode === 'SINGLE_STOP_POSSIBLE' && connector;
-          return <RankedStationCard key={station.station_id} station={station} busy={busy} direct={direct}
-            onDetails={() => router.push({ pathname: '/stations/[id]', params: { id: station.station_id } })}
-            onPreview={canPreview ? () => prepare([{ station_id: station.station_id, connector_id: connector.id }]) : undefined} />;
-        })}
-      </View>}
-      {actions.manual && selectable.length > 0 && <DriverCard>
-        <ThemedText type="subtitle">{copy.manualStops}</ThemedText>
-        <ThemedText>{copy.manualLimit}</ThemedText>
-        {progress && <ThemedText>{copy.remainingRange(distance.format(progress.remaining_range_km))}</ThemedText>}
-        {manual.map((stop, index) => {
-          const station = selectable.find((item) => item.station_id === stop.station_id);
-          const connectors = station?.compatible_connectors ?? [];
-          const selectedIndex = connectors.findIndex((connector) => connector.id === progress?.stops[index]?.connector_id);
-          return <DriverCard key={stop.station_id}>
-          <ThemedText>{index + 1}. {station?.station_name ?? stop.station_id}</ThemedText>
-          {selectedIndex >= 0 && <ThemedText>{connectorLabel(connectors[selectedIndex], selectedIndex)}</ThemedText>}
-          {progress?.stops[index] && <ThemedText>{copy.stationSoc(
-            distance.format(progress.stops[index].arrival_soc * 100),
-            distance.format(progress.stops[index].departure_soc * 100))}</ThemedText>}
-          <BaseButton secondary label={copy.moveStopUp} disabled={busy || index === 0} onPress={() => moveStop(index, -1)} />
-          <BaseButton secondary label={copy.moveStopDown} disabled={busy || index === manual.length - 1} onPress={() => moveStop(index, 1)} />
-          <BaseButton secondary label={copy.removeStop} disabled={busy}
-            onPress={() => editStops(manual.filter((item) => item.station_id !== stop.station_id))} />
-          {connectors.length > 1 && <BaseButton secondary label={copy.changeConnector} disabled={busy}
-            onPress={() => setOpenStation(openStation === stop.station_id ? undefined : stop.station_id)} />}
-          {openStation === stop.station_id && connectors.map((connector, connectorIndex) => (
-            <BaseButton key={connector.id} secondary label={connectorLabel(connector, connectorIndex)}
-              disabled={busy || connectorIndex === selectedIndex}
-              onPress={() => editStops(manual.map((item, position) =>
-                position === index ? { ...item, connector_id: connector.id } : item))} />
-          ))}
-        </DriverCard>;
-        })}
-        {selectable.filter((station) => !manual.some((stop) => stop.station_id === station.station_id)).map((station) => (
-          <DriverCard key={station.station_id}>
-            <BaseButton secondary label={station.station_name} disabled={busy || manual.length >= 5}
-              onPress={() => editStops([...manual, { station_id: station.station_id }])} />
-          </DriverCard>
-        ))}
-      </DriverCard>}
-      {(previewMutation.isPending || progressMutation.isPending) && <ThemedText>{copy.calculating}</ThemedText>}
-      {preview && !rejected && <DriverCard tone="subtle">
-        <ThemedText type="subtitle">{copy.preview}</ThemedText>
-        {!actions.manual && <TripRouteMap points={preview.polyline} stations={result.stations} stops={preview.stops} />}
-        <ThemedText>{distance.format(preview.distance_km)} km · {distance.format(preview.estimated_minutes)} phút · {formatVnd(preview.cost_vnd)}</ThemedText>
-        {preview.stops.map((stop, index) => <ThemedText key={index}>
-          {index + 1}. {stop.station_name} · Pin {distance.format(stop.arrival_soc * 100)}% → {distance.format(stop.departure_soc * 100)}%
-        </ThemedText>)}
-        <ThemedText>Pin khi đến đích {distance.format(preview.destination_soc * 100)}%</ThemedText>
-        {actions.save && (saved ? <ThemedText accessibilityLiveRegion="polite">{copy.saved}</ThemedText>
-          : <BaseButton label={saving.isPending ? copy.savingTrip : copy.saveTrip} disabled={busy} onPress={save} />)}
-      </DriverCard>}
-    </>
-  );
-}
+  const stations = result.corridor_stations.length ? result.corridor_stations : result.stations;
+  const pending = progressMutation.isPending ? progressMutation.variables?.stops : undefined;
+  const notice = error || gps.locationError || (busy ? (saving.isPending ? copy.savingTrip : copy.calculating)
+    : rejected ? copy.stopUnreachable(rejected.blocked_station ?? '')
+    : activeRoute && result.mode === 'NO_CHARGE_REQUIRED' ? 'Tuyến chính A → B · Đoạn tím B → trạm'
+    : routeView === 'preview' ? [copy.preview, previewStation?.station_name].filter(Boolean).join(' · ')
+    : !stations.length && result.mode === 'NO_CHARGE_REQUIRED' ? copy.emptyDestination
+    : !stations.length && result.mode === 'NEARBY' ? copy.emptySuggestions : undefined);
 
-function RankedStationCard({ station, busy, direct, onDetails, onPreview }: {
-  station: SuggestionStation;
-  direct: boolean;
-  busy: boolean;
-  onDetails: () => void;
-  onPreview?: () => void;
-}) {
-  const colors = Colors[useColorScheme()];
-  const [expanded, setExpanded] = useState(false);
-  const kilometers = direct ? station.geographic_distance_from_destination_km
-    : station.total_distance_km ?? station.distance_from_origin_km;
-  const metrics = [
-    kilometers == null ? null : direct ? `Cách điểm đến khoảng ${distance.format(kilometers)} km`
-      : `${distance.format(kilometers)} km`,
-    station.drive_time_min == null ? null : `Lái ${distance.format(station.drive_time_min)} phút`,
-    station.charge_time_min == null ? null : `Sạc ${distance.format(station.charge_time_min)} phút`,
-    station.estimated_cost_vnd == null ? null : formatVnd(station.estimated_cost_vnd),
-  ].filter(Boolean).join(' · ');
-  return <DriverCard style={styles.rankedCard}>
-    <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
-      accessibilityLabel={`Thông số phương án ${station.station_name}`}
-      onPress={() => setExpanded(!expanded)} style={styles.stationHeading}>
-      {station.rank != null && <View style={[styles.rank, { backgroundColor: colors.success }]}>
-        <ThemedText type="defaultSemiBold" style={[styles.caption, { color: colors.tint }]}>{station.rank}</ThemedText>
-      </View>}
-      <View style={styles.stationIdentity}>
-        <ThemedText type="defaultSemiBold" style={styles.stationName}>{station.station_name}</ThemedText>
-        {!!station.address && <ThemedText numberOfLines={expanded ? undefined : 1} style={[styles.caption, { color: colors.icon }]}>
-          {station.address}
-        </ThemedText>}
+  return <GestureHandlerRootView style={{ flex: 1 }}>
+    <View style={{ flex: 1 }} onLayout={event => setHeight(event.nativeEvent.layout.height)}>
+      <TripRouteMap {...route} origin={origin} destination={destination} stations={stations} stops={manual}
+        rejectedStationId={blockedId} pendingStationId={pending?.find(stop => !manual.some(item => item.station_id === stop.station_id))?.station_id}
+        selectedStationId={selectedStationId} onSelect={select} location={gps.location} command={previewCommand} topPadding={topPadding} bottomPadding={sheetHeight} compact={compact}
+        cameraPaused={settled.position !== sheetPosition} />
+      <View pointerEvents="box-none" style={{ flex: 1, marginBottom: sheetHeight }}>
+        <TripSummaryCard result={result} radius={searchRadiusKm} count={manual.length} feasible={!!progress?.preview && !rejected}
+        expanded={summaryExpanded} toggle={() => setExpanded(!summaryExpanded)} onHeight={setTopPadding} notice={notice} />
+        <TripMapControls list={() => open('stations')} locating={gps.locating} compact={compact}
+        locate={async () => { if (await gps.locate()) setCommand({ target: 'location' }); }}
+        fit={() => setCommand({ target: 'fit' })} itinerary={actions.manual ? () => open('itinerary') : undefined} />
       </View>
-      <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={16} color={colors.icon} />
-    </Pressable>
-    {!!metrics && <ThemedText style={styles.metrics}>{metrics}</ThemedText>}
-    {expanded && <View style={[styles.expanded, { borderTopColor: colors.outline }]}>
-      {station.energy_needed_kwh != null && <ThemedText style={styles.caption}>{copy.energyToCharge(distance.format(station.energy_needed_kwh))}</ThemedText>}
-      {station.soc_on_arrival != null && station.soc_on_departure != null &&
-        <ThemedText style={styles.caption}>{copy.stationSoc(distance.format(station.soc_on_arrival * 100), distance.format(station.soc_on_departure * 100))}</ThemedText>}
-      {station.soc_at_destination != null &&
-        <ThemedText style={styles.caption}>{copy.destinationSoc(distance.format(station.soc_at_destination * 100))}</ThemedText>}
-    </View>}
-    <View style={styles.cardActions}>
-      <BaseButton secondary label="Chi tiết trạm" disabled={busy} onPress={onDetails} style={styles.compactAction} />
-      {onPreview && <BaseButton secondary label="Xem trước" disabled={busy} onPress={onPreview} style={styles.compactAction} />}
     </View>
-  </DriverCard>;
+    <TripResultsSheet position={sheetPosition} onSettled={onSettled}>
+      <TripResultsPanel automatic={automatic} result={result} content={sheetContent} selectedStationId={selectedStationId}
+        manual={manual} progress={progress} preview={preview} rejected={rejected} saved={saved} saving={saving.isPending}
+        error={error} busy={busy} close={close} select={id => select(id, true)} showItinerary={() => open('itinerary')} prepare={prepare}
+        editStops={editStops} moveStop={moveStop} save={save} showPreview={() => open('preview')} showList={() => open('stations')}
+        selectedConnectorId={selectedConnectorId} chooseConnector={chooseConnector}
+        restore={() => { setRejected(undefined); setBlockedId(undefined); setCommand({ target: 'fit' }); }} />
+    </TripResultsSheet>
+  </GestureHandlerRootView>;
 }
-
-const styles = StyleSheet.create({
-  overview: { padding: spacing.md },
-  rankedList: { gap: spacing.sm },
-  rankedCard: { padding: spacing.md, gap: spacing.xs },
-  stationHeading: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44 },
-  stationIdentity: { flex: 1 },
-  stationName: { lineHeight: 20 },
-  caption: { fontSize: typography.caption, lineHeight: 17 },
-  rank: { minWidth: 26, alignItems: 'center', borderRadius: radius.pill, padding: spacing.xs },
-  metrics: { fontSize: typography.caption, lineHeight: 18 },
-  expanded: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: spacing.xs },
-  cardActions: { flexDirection: 'row', gap: spacing.sm },
-  compactAction: { flex: 1, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
-});

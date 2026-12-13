@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ComponentProps, type Ref } from 'react';
-import { ActivityIndicator, Button, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Button, PixelRatio, Platform, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Logger, MapView, type MapViewRef, type PointAnnotationRef } from '@vietmap/vietmap-gl-react-native';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -9,15 +9,19 @@ Logger.setLogCallback(({ message }) => /https?:|apikey/i.test(message));
 
 export type MapStatus = 'loading' | 'ready' | 'error';
 
-export function VietMapSurface({ children, style, mapRef, status, setStatus, onBounds }: {
+export function VietMapSurface({ children, style, mapRef, status, setStatus, onBounds, ornamentBottom }: {
   children: ComponentProps<typeof MapView>['children'];
   style: StyleProp<ViewStyle>;
+  ornamentBottom?: number;
   mapRef?: Ref<MapViewRef>;
   status: MapStatus;
   setStatus: (status: MapStatus) => void;
   onBounds?: (bounds: number[][]) => void;
 }) {
   const colors = Colors[useColorScheme()];
+  // VietMap 3 Android truncates density before multiplying logo margins only.
+  const density = PixelRatio.get();
+  const logoScale = Platform.OS === 'android' ? density / Math.max(1, Math.floor(density)) : 1;
   useEffect(() => {
     if (!vietmapStyleUrl || status !== 'loading') return;
     const timeout = setTimeout(() => setStatus('error'), 20000);
@@ -31,6 +35,8 @@ export function VietMapSurface({ children, style, mapRef, status, setStatus, onB
         <Button title="Thử lại" onPress={() => setStatus('loading')} />
       </> : <>
         <MapView ref={mapRef} style={StyleSheet.absoluteFill} mapStyle={vietmapStyleUrl}
+          logoPosition={ornamentBottom == null ? undefined : { left: 8, bottom: Math.ceil(ornamentBottom * logoScale) }}
+          attributionPosition={ornamentBottom == null ? undefined : { right: 8, bottom: Math.ceil(ornamentBottom) }}
           attributionEnabled logoEnabled zoomEnabled scrollEnabled regionDidChangeDebounceTime={0}
           onDidFinishLoadingMap={() => setStatus('ready')}
           onDidFailLoadingMap={() => setStatus('error')}

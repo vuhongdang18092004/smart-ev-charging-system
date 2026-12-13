@@ -2,6 +2,7 @@ import { axiosClient } from '@/src/lib/api/axiosClient';
 import { createDevLogger } from '@/src/lib/logging/devLogger';
 import type { ApiSuccess } from '@/src/types/api';
 import { TRIP_COPY } from '../constants/tripCopy';
+import { segmentSchema, singleSchema, type StationPreview } from '../schemas/stationPreview';
 import { tripSuggestionResponseSchema } from '../schemas/tripSuggestionResponse';
 import type { TripPlanInput, TripPlanPreview, TripPlanProgress, TripProgressInput, TripSuggestion, SuggestionInput } from '../types/tripWorkflow';
 
@@ -27,6 +28,26 @@ export const tripWorkflowService = {
     log.debug('parsed and validated suggestion response', { status, mode: result.mode });
     log.info(result.stations.length ? 'suggestion results' : 'valid response without ranked stations', details);
     return response.data.data;
+  },
+  async stationPreview(suggestion_id: string, mode: TripSuggestion['result']['mode'], station_id: string,
+    connectorId?: string): Promise<StationPreview> {
+    if (mode === 'SINGLE_STOP_POSSIBLE') {
+      if (!connectorId) throw new SuggestionResponseError(TRIP_COPY.planInvalid);
+      const plan = singleSchema.safeParse(await tripWorkflowService.preview({
+        suggestion_id, source: 'suggested', stops: [{ station_id, connector_id: connectorId }],
+      }));
+      if (!plan.success || plan.data.stops[0].station_id !== station_id || plan.data.stops[0].connector_id !== connectorId)
+        throw new SuggestionResponseError(TRIP_COPY.invalidRoute);
+      return plan.data;
+    }
+    if (mode !== 'NEARBY' && mode !== 'NO_CHARGE_REQUIRED') throw new SuggestionResponseError(TRIP_COPY.planInvalid);
+    const { data } = await axiosClient.post<ApiSuccess<unknown>>(suggestionEndpoint + '/route',
+      { suggestion_id, station_id }, { timeout: calculationTimeoutMs });
+    const route = segmentSchema.safeParse(data?.data);
+    if (!route.success || route.data.station_id !== station_id || route.data.suggestion_id !== suggestion_id ||
+        route.data.mode !== mode || route.data.segment !== (mode === 'NEARBY' ? 'ORIGIN_TO_STATION' : 'DESTINATION_TO_STATION'))
+      throw new SuggestionResponseError(TRIP_COPY.invalidRoute);
+    return route.data;
   },
   async preview(input: TripPlanInput) {
     const { data } = await axiosClient.post<ApiSuccess<TripPlanPreview>>('/v1/trips/preview', input, { timeout: calculationTimeoutMs });

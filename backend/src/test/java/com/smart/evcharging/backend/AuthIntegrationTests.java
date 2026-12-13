@@ -426,6 +426,18 @@ class AuthIntegrationTests {
         jdbc.sql("update driver_memberships set free_remaining=30 where user_id=?").param(driver.user().id()).update();
         var nearby = postData(url,body.replace("{\"latitude\":10,\"longitude\":108}","null"),token,200);
         assertEquals("NEARBY",nearby.path("result").path("mode").asText());
+        String routeBody = """
+                {"suggestion_id":"%s","station_id":"%s"}
+                """.formatted(nearby.path("suggestion_id").asText(), stationId);
+        assertEquals(403, request(url + "/route", "POST", routeBody, operator.accessToken()));
+        assertEquals(404, request(url + "/route", "POST", routeBody, other.accessToken()));
+        assertEquals(400, request(url + "/route", "POST", routeBody.replace("}", ",\"latitude\":10}"), token));
+        var routePreview = postData(url + "/route", routeBody, token, 200);
+        assertEquals("ORIGIN_TO_STATION", routePreview.path("segment").asText());
+        assertEquals(70, routePreview.path("distance_km").asDouble());
+        assertTrue(routePreview.path("energy_feasible").asBoolean());
+        assertEquals(29, jdbc.sql("select free_remaining from driver_memberships where user_id=?")
+                .param(driver.user().id()).query(Integer.class).single());
         var direct = postData(url,body,token,200);
         for (int radius : List.of(5, 10, 15, 20)) {
             assertEquals(200,request(url,"POST",body.replace("0.95","0.95,\"search_radius_km\":" + radius),token));

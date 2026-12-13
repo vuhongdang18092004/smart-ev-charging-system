@@ -115,6 +115,7 @@ public class VietMapClient {
             if (!point.valid()) throw reply.invalid("coordinate_range");
             points.add(point);
         }
+        if (points.stream().allMatch(points.getFirst()::equals)) throw reply.invalid("zero_length_geometry");
         return new Route(reply.metric(path.path("distance"), "distance") / 1000,
                 reply.metric(path.path("time"), "time") / 60_000, List.copyOf(points));
     }
@@ -250,6 +251,17 @@ public class VietMapClient {
                 return reply;
             }
             if (status < 200 || status >= 300) throw reply.invalid("http_status");
+            if (route && "ERROR_UNKNOWN".equals(code)) {
+                var paths = node.path("paths");
+                String message = node.path("messages").asText("").strip();
+                if (paths.isArray() && paths.isEmpty()) {
+                    if (message.startsWith("Cannot find point 0:"))
+                        throw failure(ErrorCodes.ROUTE_START_UNREACHABLE, HttpStatus.UNPROCESSABLE_ENTITY);
+                    if (message.startsWith("Cannot find point 1:"))
+                        throw failure(ErrorCodes.ROUTE_END_UNREACHABLE, HttpStatus.UNPROCESSABLE_ENTITY);
+                }
+                throw reply.problem("provider_unknown", ErrorCodes.ROUTE_PROVIDER_UNKNOWN, HttpStatus.BAD_GATEWAY, null);
+            }
             if (!code.equals("OK") && (!route || !code.isEmpty())) throw reply.invalid("provider_code");
             return reply;
         } catch (HttpTimeoutException e) {

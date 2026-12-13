@@ -36,12 +36,18 @@ export function useTripOperation(onQuotaRejected?: () => void) {
   return { run, error, setError };
 }
 
-function tripErrorMessage(code?: string) {
+export function tripErrorMessage(code?: string) {
   switch (code) {
+    case 'error.route-start-unreachable': return 'Không xác định được điểm đầu chặng trên mạng đường bộ. Hãy kiểm tra lại vị trí.';
+    case 'error.route-end-unreachable': return 'Không tìm được đường đến điểm cuối chặng. Hãy chọn vị trí gần đường giao thông.';
+    case 'error.route-provider-unknown': return 'Dịch vụ bản đồ không tính được tuyến này. Vui lòng thử lại.';
+    case 'error.too-many-attempts': return 'Bạn đã xem quá nhiều tuyến. Vui lòng đợi một phút.';
+    case 'error.trip-preview-not-found': return copy.previewExpired;
     case 'error.trip-plan-invalid': return copy.planInvalid;
     case 'error.suggestion-map-unavailable':
     case 'error.suggestion-map-auth':
-    case 'error.suggestion-map-timeout': return copy.mapUnavailable;
+      return copy.mapUnavailable;
+    case 'error.suggestion-map-timeout': return 'Dịch vụ bản đồ phản hồi chậm. Vui lòng thử lại.';
     case 'error.suggestion-map-invalid': return copy.invalidRoute;
     case 'error.suggestion-unreachable': return copy.unreachable;
     case 'error.suggestion-trip-invalid':

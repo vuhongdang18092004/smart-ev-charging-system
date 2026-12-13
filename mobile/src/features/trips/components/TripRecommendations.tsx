@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useEffect, useCallback, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { Colors } from '@/constants/theme';
@@ -15,7 +15,7 @@ import { TRIP_COPY as copy } from '../constants/tripCopy';
 import { useTripOperation } from '../hooks/useTripOperation';
 import type { TripDraft } from '../schemas/tripDraftSchema';
 import { tripWorkflowService as service } from '../services/tripWorkflowService';
-import { suggestionResultKey, type SuggestionSession } from '../utils/suggestionSession';
+import { previewPrefix, sessionLifetime, suggestionResultKey, type SuggestionSession } from '../utils/suggestionSession';
 import { toSuggestionInput } from '../utils/tripSuggestionInput';
 
 const log = createDevLogger('TripSuggestion');
@@ -28,6 +28,8 @@ function TripRecommendationSession({ draft }: { draft: TripDraft }) {
   const router = useRouter();
   const colors = Colors[useColorScheme()];
   const cache = useQueryClient();
+  // This component is keyed by the draft, including vehicle and battery settings.
+  useEffect(() => { cache.removeQueries({ queryKey: previewPrefix }); }, [cache]);
   const membership = useMembership();
   const [quotaRejected, setQuotaRejected] = useState(false);
   const mutation = useMutation({ mutationFn: service.suggest });
@@ -45,13 +47,15 @@ function TripRecommendationSession({ draft }: { draft: TripDraft }) {
         hasDestination: !!draft.destination, hasResolvedDestination: !!draft.destination?.coordinates,
       });
       const input = toSuggestionInput(draft);
-      log.debug('built validated payload', { body: input });
+      const expiresAt = Date.now() + sessionLifetime;
       setQuotaRejected(false);
       try {
         const suggestion = await mutation.mutateAsync(input);
         if (!focused.current) return;
+        cache.removeQueries({ queryKey: previewPrefix });
         cache.setQueryData<SuggestionSession>(suggestionResultKey(suggestion.suggestion_id), {
-          suggestion, hasDestination: input.destination !== null,
+          expiresAt, suggestion, origin: input.origin, destination: input.destination, searchRadiusKm: input.search_radius_km,
+          hasDestination: input.destination !== null,
         });
         router.push({ pathname: '/trip-suggestion-results', params: { id: suggestion.suggestion_id } });
       }
