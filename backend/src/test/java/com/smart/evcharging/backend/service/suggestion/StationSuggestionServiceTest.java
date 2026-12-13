@@ -120,6 +120,50 @@ class StationSuggestionServiceTest {
     }
 
     @Test
+    void directTripRanksOnlyReachableStationsWithinDestinationRadius() {
+        var close = port(UUID.randomUUID(),new Point(10.01,108),"DC",60.0,BigDecimal.valueOf(5000));
+        var far = port(UUID.randomUUID(),new Point(10.08,108),"DC",60.0,BigDecimal.valueOf(5000));
+        var origin = port(UUID.randomUUID(),A,"DC",60.0,BigDecimal.valueOf(5000));
+        prepare(.95,220,List.of(origin,far,close));
+        var input = withRadius(trip(.95,60,400,.15), B, 10.0);
+        var result = service.compute(input,null,Locale.ROOT);
+        assertEquals(NO_CHARGE_REQUIRED,result.mode());
+        assertEquals(2,result.stations().size());
+        assertEquals(close.stationId(),result.stations().getFirst().stationId());
+        assertEquals(List.of(A,B),result.polyline());
+        when(map.route(A,B)).thenReturn(new Route(309,120,List.of(A,B)));
+        var empty = service.compute(input,null,Locale.ROOT);
+        assertEquals(NO_CHARGE_REQUIRED,empty.mode());
+        assertTrue(empty.stations().isEmpty());
+        assertEquals(2,empty.metadata().energyRejectedCandidates());
+        verify(map,never()).matrix(any(),any(),anyList());
+    }
+
+    @Test
+    void longRouteKeepsAllCorridorStationsWithoutMatrixLimit() {
+        var ports = java.util.stream.IntStream.range(0,80)
+                .mapToObj(i -> port(UUID.randomUUID(),new Point(10,106 + i / 40.0),"DC",60.0,null)).toList();
+        prepare(.4,410,ports);
+        var result = service.suggest(ID,EMAIL,null,Locale.ROOT);
+        assertEquals(MULTI_STOP_REQUIRED,result.mode());
+        assertEquals(80,result.corridorStations().size());
+        assertNotNull(result.batteryReservePoint());
+        verify(map).route(A,B);
+        verify(map,never()).matrix(any(),any(),anyList());
+    }
+
+    @Test
+    void degenerateLongRouteFailsBeforeLoadingStationsOrMatrix() {
+        prepare(.4,410,List.of());
+        when(map.route(A,B)).thenReturn(new Route(410,180,List.of(A,A)));
+        var error = assertThrows(CustomBusinessException.class,() -> service.suggest(ID,EMAIL,null,Locale.ROOT));
+        assertEquals(ErrorCodes.SUGGESTION_MAP_INVALID,error.getCode());
+        assertEquals(HttpStatus.BAD_GATEWAY,error.getStatus());
+        verify(map,never()).matrix(any(),any(),anyList());
+        verify(repository,never()).ports(any(),any());
+    }
+
+    @Test
     void multiStopAndLowBatteryKeepCorridorWithoutMatrix() {
         var later = port(UUID.randomUUID(),new Point(10,107.8),"DC",60.0,null);
         prepare(.4,410,List.of(later));

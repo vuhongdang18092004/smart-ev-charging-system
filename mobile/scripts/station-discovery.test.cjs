@@ -35,6 +35,29 @@ const inside = { id: 'inside', lat: 21, lng: 106 };
 const buffered = { id: 'buffered', lat: 21.07, lng: 106 };
 const next = { ...viewport, latitude: 21.17 };
 
+test('VietMap uses longitude first and the list clips to the actual visible bounds', () => {
+  const { cameraBounds, viewportRegion, sameRegion } = load('maps/utils/mapRegion.ts');
+  const { ne, sw } = cameraBounds({ ...viewport, longitudeDelta: 0.2 });
+  assert.deepEqual(ne, [106.1, 21.05]);
+  assert.deepEqual(sw, [105.9, 20.95]);
+  const region = viewportRegion([ne, sw]);
+  assert.ok(sameRegion(region, { ...viewport, longitudeDelta: 0.2 }));
+  assert.deepEqual(setup().visibleStations([inside, buffered], region), [inside]);
+  assert.ok(sameRegion(region, { ...region, latitude: region.latitude + 1e-8 }));
+  assert.ok(!sameRegion(region, { ...region, longitudeDelta: 0.1 }));
+});
+
+test('VietMap ignores invalid frames and distinguishes dateline crossings from world zoom', () => {
+  const { viewportRegion } = load('maps/utils/mapRegion.ts');
+  for (const bounds of [undefined, [], [[106, 21]], [[106, 21], [106, 21]], [[NaN, 21], [105, 20]]]) {
+    assert.equal(viewportRegion(bounds), undefined);
+  }
+  const crossing = viewportRegion([[-179.9, 21.1], [179.9, 20.9]]);
+  assert.equal(crossing.longitude, -180);
+  assert.ok(Math.abs(crossing.longitudeDelta - 0.2) < 1e-6);
+  assert.ok(setup().isTooWide(viewportRegion([[180, 80], [-180, -80]])));
+});
+
 test('loads every page with the same abort signal, deduplicates, and clips only the visible list', async () => {
   const signal = new AbortController().signal;
   const calls = [];

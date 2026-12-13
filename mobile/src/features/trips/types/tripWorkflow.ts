@@ -21,12 +21,15 @@ export type TripProgressStop = { station_id: string; connector_id?: string };
 export type TripProgressInput = Omit<TripPlanInput, 'stops' | 'source'> & { source: 'manual'; stops: TripProgressStop[] };
 
 export interface SuggestionStation {
+  latitude?: number;
+  longitude?: number;
   station_id: string;
   station_name: string;
   address: string;
   compatible_connectors: { id: string; name: string; code: string | null; connector_power_kw?: number | null }[];
   recommended_connector: { id: string } | null;
   distance_from_origin_km: number | null;
+  geographic_distance_from_destination_km?: number | null;
   total_distance_km: number | null;
   drive_time_min: number | null;
   energy_needed_kwh: number | null;
@@ -65,7 +68,7 @@ export interface TripPlanPreview {
   estimated_minutes: number;
   cost_vnd: number;
   destination_soc: number;
-  stops: { connector_id: string; station_name: string; arrival_soc: number; departure_soc: number }[];
+  stops: { station_id: string; connector_id: string; station_name: string; arrival_soc: number; departure_soc: number }[];
 }
 
 export interface TripPlanProgress {

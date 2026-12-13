@@ -8,6 +8,7 @@ export const SUGGESTION_MODES = [
 
 const connector = z.looseObject({ id: z.uuid() });
 const station = z.looseObject({
+  ...coordinatesSchema.partial().shape,
   station_id: z.uuid(),
   station_name: z.string(),
   address: z.string(),
@@ -16,6 +17,7 @@ const station = z.looseObject({
   })),
   recommended_connector: connector.nullable(),
   distance_from_origin_km: z.number().nullable(),
+  geographic_distance_from_destination_km: z.number().nullable().optional(),
   total_distance_km: z.number().nullable(),
   drive_time_min: z.number().nullable(),
   energy_needed_kwh: z.number().nullable(),

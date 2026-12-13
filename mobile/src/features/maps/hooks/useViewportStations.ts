@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import type { Region } from 'react-native-maps';
+import type { MapRegion as Region } from '../utils/mapRegion';
 import { z } from 'zod';
 import type { Station } from '@/src/features/stations/types/stations';
 import { stationService } from '@/src/features/stations/services/stationService';

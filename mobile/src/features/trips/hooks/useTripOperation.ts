@@ -24,15 +24,29 @@ export function useTripOperation(onQuotaRejected?: () => void) {
       const details = describeApiError(failure);
       const kind = failure instanceof SuggestionInputError ? 'input-validation'
         : failure instanceof SuggestionResponseError ? 'response-validation' : details.kind;
-      const ui = failure instanceof ApiError
-        ? failure.code === 'error.trip-plan-invalid' ? 'plan-invalid' : failure.status === 404 ? 'preview-expired' : 'fallback'
-        : failure instanceof Error ? 'local-message' : 'fallback';
+      const message = failure instanceof ApiError
+        ? tripErrorMessage(failure.code) ?? (failure.status === 404 && operation !== 'suggest' ? copy.previewExpired : fallback)
+        : failure instanceof Error ? failure.message : fallback;
       log.warn('operation failed', { ...details, kind, operation });
-      log.debug('mapped error to UI', { kind, operation, ui });
-      setError(ui === 'plan-invalid' ? copy.planInvalid : ui === 'preview-expired' ? copy.previewExpired
-        : ui === 'local-message' && failure instanceof Error ? failure.message : fallback);
+      log.debug('mapped error to UI', { kind, operation, ui: message === fallback ? 'fallback' : 'specific' });
+      setError(message);
     } finally { active.current = false; }
   }
 
   return { run, error, setError };
+}
+
+function tripErrorMessage(code?: string) {
+  switch (code) {
+    case 'error.trip-plan-invalid': return copy.planInvalid;
+    case 'error.suggestion-map-unavailable':
+    case 'error.suggestion-map-auth':
+    case 'error.suggestion-map-timeout': return copy.mapUnavailable;
+    case 'error.suggestion-map-invalid': return copy.invalidRoute;
+    case 'error.suggestion-unreachable': return copy.unreachable;
+    case 'error.suggestion-trip-invalid':
+    case 'error.suggestion-vehicle-invalid':
+    case 'error.invalid-search-radius':
+    case 'error.invalid-request': return copy.invalidParameters;
+  }
 }

@@ -115,6 +115,12 @@ public class StationSuggestionServiceImpl implements StationSuggestionService {
         List<Station> stations = new ArrayList<>();
         for (var rank : ranked) stations.add(view(rank.option().value().candidate(), rank, stations.size() + 1, length));
         List<Station> corridor = manual ? candidates.stream().map(c -> view(c, null, null, length)).toList() : List.of();
+        if (direct && stations.isEmpty()) {
+            log.info("NO_CHARGE_REQUIRED empty radiusKm={} compatibleInBounds={} withinRadius={} evaluated={} "
+                            + "energyRejected={} feasible={} missingTime={} missingCost={} rankable={}",
+                    radius, grouped.size(), candidates.size(), evaluation.evaluated, evaluation.energyRejected,
+                    evaluation.feasible, evaluation.missingTime, evaluation.missingCost, evaluation.rankable);
+        }
         ReservePoint reserve = null;
         if (manual) {
             Projection point = geometry.reservePoint(energy.initialRange());
@@ -167,6 +173,9 @@ public class StationSuggestionServiceImpl implements StationSuggestionService {
         try {
             return new CorridorFilter(route);
         } catch (IllegalArgumentException ex) {
+            log.warn("VietMap api=route/v4 stage=corridor polyline={} reason={} exception=IllegalArgumentException",
+                    route.points().size(), route.points().size() < 2 ? "short_polyline"
+                            : route.points().stream().anyMatch(p -> !p.valid()) ? "coordinate_range" : "zero_length_geometry");
             throw new CustomBusinessException(ErrorCodes.SUGGESTION_MAP_INVALID, HttpStatus.BAD_GATEWAY);
         }
     }

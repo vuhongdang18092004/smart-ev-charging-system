@@ -1,0 +1,66 @@
+# EAS archives the Git root. Only the standalone Expo app is needed.
+# Keep root workspace files or shared packages here if added in the future.
+/*
+!/mobile
+/mobile/*
+# expo-updates fingerprints the app's .gitignore (including generated native paths).
+!/mobile/.gitignore
+!/mobile/app
+!/mobile/assets
+!/mobile/components
+!/mobile/constants
+!/mobile/hooks
+!/mobile/src
+!/mobile/package.json
+!/mobile/package-lock.json
+!/mobile/app.json
+!/mobile/eas.json
+!/mobile/metro.config.js
+!/mobile/tsconfig.json
+
+# EAS replaces .gitignore rules. Also protect files inside allowed folders.
+.git
+node_modules
+.expo
+.next
+.gradle
+.kotlin
+.cache
+.chargeops-backups
+*.tsbuildinfo
+*.log
+*.apk
+*.aab
+*.img
+*.qcow2
+*.dmp
+
+# Local settings, API keys, signing credentials and database backups.
+.env
+.env.*
+.npmrc
+local.properties
+credentials.json
+google-services.json
+GoogleService-Info.plist
+*service-account*.json
+*serviceAccount*.json
+*api-key*
+*.keystore
+*.jks
+*.key
+*.pem
+*.p8
+*.p12
+*.mobileprovision
+*.backup
+*.bak
+*.dump
+*.sql
+*.sql.gz
+*.sqlite*
+*.db
+*.zip
+*.tar
+*.tgz
+*.tar.gz

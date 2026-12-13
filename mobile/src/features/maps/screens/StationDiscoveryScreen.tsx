@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { ActivityIndicator, Keyboard, Pressable, StyleSheet, TextInput, View } from 'react-native';
-import type { Region } from 'react-native-maps';
+import type { MapRegion } from '../utils/mapRegion';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors } from '@/constants/theme';
@@ -35,7 +35,7 @@ export function StationDiscoveryScreen() {
   const gps = useCurrentPosition();
   const [region, setRegion] = useState(initialRegion);
   const [coverage, setCoverage] = useState(initialCoverage);
-  const [camera, setCamera] = useState<Region>();
+  const [camera, setCamera] = useState<MapRegion>();
   const [filters, setFilters] = useState(defaultFilters);
   const [draft, setDraft] = useState(defaultFilters);
   const [sheet, setSheet] = useState(false);

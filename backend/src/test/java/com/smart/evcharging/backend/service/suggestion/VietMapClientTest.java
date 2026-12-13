@@ -78,6 +78,33 @@ class VietMapClientTest {
     }
 
     @Test
+    void rejectsBrokenRoutesAndMatrixWithoutLoggingProviderSecrets() throws Exception {
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(VietMapClient.class);
+        var events = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        events.start();
+        logger.addAppender(events);
+        try {
+            doReturn(response(200,"{\"code\":\"OVER_DAILY_LIMIT\"}"),
+                    response(200,"{\"code\":\"OK\",\"paths\":[{\"points\":[[21.12345,105]]}]}"),
+                    response(502,"{\"code\":\"private-test-only\"}"),
+                    response(200,"{\"code\":\"OK\",\"distances\":[]}"))
+                    .when(http).send(any(),any(HttpResponse.BodyHandler.class));
+            assertEquals(503,assertThrows(CustomBusinessException.class,() -> client.route(A,B)).getStatus().value());
+            for (int i=0;i<2;i++) assertEquals("error.suggestion-map-invalid",
+                    assertThrows(CustomBusinessException.class,() -> client.route(A,B)).getCode());
+            assertEquals(502,assertThrows(CustomBusinessException.class,
+                    () -> client.matrix(A,null,List.of(B))).getStatus().value());
+            String logs = events.list.stream().map(e -> e.getFormattedMessage()).collect(java.util.stream.Collectors.joining());
+            assertTrue(logs.contains("OVER_DAILY_LIMIT") && logs.contains("short_polyline")
+                    && logs.contains("http=502") && logs.contains("matrix=1x1") && logs.contains("distance_shape"));
+            assertFalse(logs.contains("21.12345") || logs.contains("test-only") || logs.contains("apikey"));
+        } finally {
+            logger.detachAppender(events);
+            events.stop();
+        }
+    }
+
+    @Test
     void resolvesUniquePlaceAndRejectsAmbiguityWithoutSecondCall() throws Exception {
         var ambiguous = response(200, """
                 [{"ref_id":"geocode:a","display":"Campus A"},{"ref_id":"geocode:b","display":"Campus B"}]

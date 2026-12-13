@@ -47,7 +47,7 @@ function StationMap({ preset, keyword, manual }: { preset?: SearchPreset; keywor
         </ThemedText>
         {Platform.OS !== 'web' ? <>
           <View style={styles.canvas}>
-            <StationMapCanvas key={page} stations={stations} selectedId={selected?.id}
+            <StationMapCanvas stations={stations} selectedId={selected?.id}
               location={location ?? (preset?.criteria.longitude != null && preset.criteria.latitude != null
                 ? [preset.criteria.longitude, preset.criteria.latitude] : undefined)} onSelect={setSelectedId} />
           </View>

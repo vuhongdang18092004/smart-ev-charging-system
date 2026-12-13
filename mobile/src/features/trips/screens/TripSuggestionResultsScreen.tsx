@@ -1,6 +1,6 @@
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
@@ -61,6 +61,7 @@ function SuggestionResults({ session: { suggestion: current, hasDestination } }:
   const busy = previewMutation.isPending || progressMutation.isPending || saving.isPending;
   const result = current.result;
   const actions = tripPlanActions(result.mode, preview?.source);
+  const direct = result.mode === 'NO_CHARGE_REQUIRED';
 
   function prepare(stops: TripStop[]) {
     if (!hasDestination) return;
@@ -120,8 +121,16 @@ function SuggestionResults({ session: { suggestion: current, hasDestination } }:
       .filter(Boolean).join(' · ');
   const mapProgress = rejected ?? progress;
   const reserve = result.battery_reserve_point;
-  const reachable = mapProgress?.reachable ?? (reserve ? [...result.polyline.slice(0, reserve.segment_index + 1), reserve] : undefined);
-  const beyondReserve = mapProgress?.beyond_reserve ?? (reserve ? [reserve, ...result.polyline.slice(reserve.segment_index + 1)] : undefined);
+  const route = useMemo(() => {
+    if (mapProgress) return {
+      points: [...mapProgress.reachable, ...mapProgress.beyond_reserve],
+      reachable: mapProgress.reachable, beyondReserve: mapProgress.beyond_reserve,
+    };
+    const points = result.polyline;
+    if (!reserve) return { points };
+    return { points, reachable: [...points.slice(0, reserve.segment_index + 1), reserve],
+      beyondReserve: [reserve, ...points.slice(reserve.segment_index + 1)] };
+  }, [mapProgress, reserve, result.polyline]);
 
   return (
     <>
@@ -131,25 +140,26 @@ function SuggestionResults({ session: { suggestion: current, hasDestination } }:
       <ThemedText>Tầm chạy ban đầu {distance.format(result.trip_summary.initial_range_km)} km
         {result.trip_summary.direct_distance_km == null ? '' : ` · Tuyến trực tiếp ${distance.format(result.trip_summary.direct_distance_km)} km`}</ThemedText>
       {actions.manual ? <>
-        <TripRouteMap points={mapProgress ? [...mapProgress.reachable, ...mapProgress.beyond_reserve] : result.polyline}
-          reachable={reachable} beyondReserve={beyondReserve} endLabel={rejected?.blocked_station ?? undefined} />
+        <TripRouteMap {...route} stations={selectable} stops={mapProgress?.stops}
+          endLabel={rejected?.blocked_station ?? undefined} />
         <ThemedText>{copy.rangeLegend}</ThemedText>
         {progress && !progress.preview && !rejected && <ThemedText>{copy.moreChargingNeeded}</ThemedText>}
         {rejected && <>
           <ThemedText accessibilityRole="alert">{copy.stopUnreachable(rejected.blocked_station ?? '')}</ThemedText>
           <BaseButton secondary label={copy.backToAcceptedRoute} disabled={busy} onPress={() => setRejected(undefined)} />
         </>}
-      </> : !preview && result.polyline.length > 1 && <TripRouteMap points={result.polyline} compact />}
-      {(actions.manual ? selectable.length : result.stations.length) === 0 &&
-        result.mode !== 'NO_CHARGE_REQUIRED' && result.mode !== 'NO_FEASIBLE_SINGLE_STOP' && <ThemedText>{copy.emptySuggestions}</ThemedText>}
-      {result.mode === 'NO_CHARGE_REQUIRED' && hasDestination &&
+      </> : !preview && result.polyline.length > 1 && <TripRouteMap points={result.polyline} stations={result.stations} compact />}
+      {(actions.manual ? selectable.length : result.stations.length) === 0 && result.mode !== 'NO_FEASIBLE_SINGLE_STOP' &&
+        <ThemedText>{direct ? copy.emptyDestination : copy.emptySuggestions}</ThemedText>}
+      {direct && hasDestination &&
         <BaseButton secondary label={copy.directPreview} disabled={busy} onPress={() => prepare([])} />}
       </DriverCard>
       {result.stations.length > 0 && <View style={styles.rankedList}>
+        {direct && <ThemedText type="subtitle">{copy.destinationStations}</ThemedText>}
         {result.stations.map((station) => {
           const connector = station.recommended_connector;
           const canPreview = hasDestination && result.mode === 'SINGLE_STOP_POSSIBLE' && connector;
-          return <RankedStationCard key={station.station_id} station={station} busy={busy}
+          return <RankedStationCard key={station.station_id} station={station} busy={busy} direct={direct}
             onDetails={() => router.push({ pathname: '/stations/[id]', params: { id: station.station_id } })}
             onPreview={canPreview ? () => prepare([{ station_id: station.station_id, connector_id: connector.id }]) : undefined} />;
         })}
@@ -192,7 +202,7 @@ function SuggestionResults({ session: { suggestion: current, hasDestination } }:
       {(previewMutation.isPending || progressMutation.isPending) && <ThemedText>{copy.calculating}</ThemedText>}
       {preview && !rejected && <DriverCard tone="subtle">
         <ThemedText type="subtitle">{copy.preview}</ThemedText>
-        {!actions.manual && <TripRouteMap points={preview.polyline} />}
+        {!actions.manual && <TripRouteMap points={preview.polyline} stations={result.stations} stops={preview.stops} />}
         <ThemedText>{distance.format(preview.distance_km)} km · {distance.format(preview.estimated_minutes)} phút · {formatVnd(preview.cost_vnd)}</ThemedText>
         {preview.stops.map((stop, index) => <ThemedText key={index}>
           {index + 1}. {stop.station_name} · Pin {distance.format(stop.arrival_soc * 100)}% → {distance.format(stop.departure_soc * 100)}%
@@ -205,17 +215,20 @@ function SuggestionResults({ session: { suggestion: current, hasDestination } }:
   );
 }
 
-function RankedStationCard({ station, busy, onDetails, onPreview }: {
+function RankedStationCard({ station, busy, direct, onDetails, onPreview }: {
   station: SuggestionStation;
+  direct: boolean;
   busy: boolean;
   onDetails: () => void;
   onPreview?: () => void;
 }) {
   const colors = Colors[useColorScheme()];
   const [expanded, setExpanded] = useState(false);
-  const kilometers = station.total_distance_km ?? station.distance_from_origin_km;
+  const kilometers = direct ? station.geographic_distance_from_destination_km
+    : station.total_distance_km ?? station.distance_from_origin_km;
   const metrics = [
-    kilometers == null ? null : `${distance.format(kilometers)} km`,
+    kilometers == null ? null : direct ? `Cách điểm đến khoảng ${distance.format(kilometers)} km`
+      : `${distance.format(kilometers)} km`,
     station.drive_time_min == null ? null : `Lái ${distance.format(station.drive_time_min)} phút`,
     station.charge_time_min == null ? null : `Sạc ${distance.format(station.charge_time_min)} phút`,
     station.estimated_cost_vnd == null ? null : formatVnd(station.estimated_cost_vnd),

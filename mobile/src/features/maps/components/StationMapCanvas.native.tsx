@@ -1,73 +1,106 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { StyleSheet, View } from 'react-native';
-import MapView, { Marker, type LatLng } from 'react-native-maps';
+import {
+  Camera, type CameraRef, type MapViewRef, MarkerView, PointAnnotation,
+} from '@vietmap/vietmap-gl-react-native';
 import { radius } from '@/src/constants/theme';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { hasStationCoordinates } from '@/src/features/stations/utils/stationLocation';
+import { VietMapSurface, type MapStatus, useAnnotationBitmap } from './VietMapSurface.native';
+import { cameraBounds, type MapPoint, type MapRegion, sameRegion, viewportRegion } from '../utils/mapRegion';
 import type { StationMapCanvasProps } from './StationMapCanvas';
 
 const vietnam = { latitude: 16, longitude: 106, latitudeDelta: 18, longitudeDelta: 18 };
-const edgePadding = { top: 40, bottom: 40, left: 40, right: 40 };
 
-function closeRegion(point: LatLng) {
-  return { ...point, latitudeDelta: 0.035, longitudeDelta: 0.035 };
-}
-
-export default memo(function StationMapCanvas({ stations, selectedId, location, initialRegion, cameraTarget, onRegionComplete, onSelect }: StationMapCanvasProps) {
-  const map = useRef<MapView>(null);
-  const [ready, setReady] = useState(false);
+export default memo(function StationMapCanvas(props: StationMapCanvasProps) {
   const colors = Colors[useColorScheme()];
+  const [status, setStatus] = useState<MapStatus>('loading');
+  const ready = status === 'ready';
+  const { stations, selectedId, location, initialRegion, cameraTarget, onRegionComplete, onSelect } = props;
+  const camera = useRef<CameraRef>(null);
+  const map = useRef<MapViewRef>(null);
+  const lastRegion = useRef<MapRegion | undefined>(undefined);
+  const defaults = useMemo(() => ({ bounds: cameraBounds(initialRegion ?? vietnam) }), [initialRegion]);
   const points = useMemo(() => stations.filter(hasStationCoordinates), [stations]);
+  const [lng, lat] = location ?? [];
+
+  // Discovery only moves on explicit requests. A viewport query must never reset the camera.
+  useEffect(() => {
+    if (!ready || !camera.current) return;
+    if (!initialRegion || !cameraTarget) return;
+    const { ne, sw } = cameraBounds(cameraTarget);
+    camera.current.fitBounds(ne, sw, 0, 500);
+  }, [initialRegion, cameraTarget, ready]);
 
   useEffect(() => {
-    if (!ready || !map.current) return;
-    if (initialRegion) return;
-    if (location) {
-      map.current.animateToRegion(closeRegion({ longitude: location[0], latitude: location[1] }));
-      return;
-    }
-    const coordinates = points.map(({ lat, lng }) => ({ latitude: lat, longitude: lng }));
-    const first = coordinates[0];
-    if (!first) return;
-    if (coordinates.every((point) => point.latitude === first.latitude && point.longitude === first.longitude)) {
-      map.current.animateToRegion(closeRegion(first));
+    if (initialRegion || !ready || !camera.current) return;
+    const first = points[0];
+    const longitude = lng ?? first?.lng;
+    const latitude = lat ?? first?.lat;
+    if (longitude == null || latitude == null) return;
+    if (lng != null || points.every(p => p.lng === longitude && p.lat === latitude)) {
+      const { ne, sw } = cameraBounds({ latitude, longitude, latitudeDelta: 0.035, longitudeDelta: 0.035 });
+      camera.current.fitBounds(ne, sw, 0, 500);
     } else {
-      map.current.fitToCoordinates(coordinates, { edgePadding, animated: true });
+      const xs = points.map(p => p.lng);
+      const ys = points.map(p => p.lat);
+      camera.current.fitBounds([Math.max(...xs), Math.max(...ys)], [Math.min(...xs), Math.min(...ys)], 40, 500);
     }
-  }, [initialRegion, location, ready, points]);
+  }, [initialRegion, ready, lng, lat, points]);
 
+  const reportBounds = useCallback((bounds: number[][]) => {
+    const region = viewportRegion(bounds);
+    if (!region || (lastRegion.current && sameRegion(lastRegion.current, region))) return;
+    lastRegion.current = region;
+    onRegionComplete?.(region);
+  }, [onRegionComplete]);
+
+  // Seed the viewport if native finished positioning before delivering region events.
   useEffect(() => {
-    if (ready && initialRegion && cameraTarget) map.current?.animateToRegion(cameraTarget);
-  }, [initialRegion, ready, cameraTarget]);
+    if (!ready || !map.current || !onRegionComplete) return;
+    let cancelled = false;
+    const previous = lastRegion.current;
+    void map.current.getVisibleBounds().then(bounds => {
+      if (!cancelled && lastRegion.current === previous) reportBounds(bounds);
+    }).catch(() => undefined); // Subsequent region events still supply bounds.
+    return () => { cancelled = true; };
+  }, [ready, onRegionComplete, reportBounds]);
 
-  return (
-    <MapView ref={map} style={initialRegion ? StyleSheet.absoluteFill : styles.map} initialRegion={initialRegion ?? vietnam}
-      onRegionChangeComplete={onRegionComplete} onMapReady={() => setReady(true)}
-      moveOnMarkerPress={false} toolbarEnabled={false}>
-      {points.map(({ id, name, lat, lng, status }) => (
-        <StationMarker key={id} id={id} name={name} latitude={lat} longitude={lng} selected={id === selectedId}
-          maintenance={status === 'maintenance'} custom={!!initialRegion} onSelect={onSelect} />
-      ))}
-      {location && <Marker coordinate={{ longitude: location[0], latitude: location[1] }}
-        title="Vị trí của tôi" pinColor={colors.tint} />}
-    </MapView>
-  );
+  return <VietMapSurface style={initialRegion ? StyleSheet.absoluteFill : styles.map}
+    mapRef={map} status={status} setStatus={setStatus} onBounds={onRegionComplete ? reportBounds : undefined}>
+    <Camera ref={camera} defaultSettings={defaults} />
+    {points.map(({ id, name, lat, lng, status }) => (
+      <StationMarker key={id} id={id} name={name} latitude={lat} longitude={lng} selected={id === selectedId}
+        maintenance={status === 'maintenance'} custom={!!initialRegion} onSelect={onSelect} />
+    ))}
+    {location && <MarkerView coordinate={location} allowOverlap>
+      <View pointerEvents="none" accessibilityLabel="Vị trí của tôi" style={[styles.gps, { backgroundColor: colors.tint }]} />
+    </MarkerView>}
+  </VietMapSurface>;
 });
 
 const StationMarker = memo(function StationMarker({ id, name, latitude, longitude, selected, maintenance, custom,
-  onSelect }: LatLng & { id: string; name: string; selected: boolean; maintenance: boolean; custom: boolean;
-    onSelect: StationMapCanvasProps['onSelect'] }) {
+  onSelect }: { latitude: number; longitude: number; id: string; name: string; selected: boolean; maintenance: boolean;
+    custom: boolean; onSelect: StationMapCanvasProps['onSelect'] }) {
   const colors = Colors[useColorScheme()];
-  const coordinate = useMemo(() => ({ latitude, longitude }), [latitude, longitude]);
+  const coordinate = useMemo<MapPoint>(() => [longitude, latitude], [latitude, longitude]);
   const accent = maintenance ? colors.warning : colors.tint;
-  return <Marker coordinate={coordinate} title={name} pinColor={selected ? colors.tint : colors.danger}
-    onPress={() => onSelect(id)}>
-    {custom && <View style={[styles.marker, { backgroundColor: selected ? colors.tint : colors.surface, borderColor: accent }]}>
-      <Ionicons name={maintenance ? 'construct-outline' : 'flash-outline'} size={16} color={selected ? colors.onTint : accent} />
-    </View>}
-  </Marker>;
+  const backgroundColor = selected ? colors.tint : custom ? colors.surface : colors.danger;
+  const borderColor = custom ? accent : colors.onTint;
+  const iconColor = selected || !custom ? colors.onTint : accent;
+  const annotation = useAnnotationBitmap([backgroundColor, borderColor, iconColor, maintenance, custom].join('|'));
+
+  return <PointAnnotation ref={annotation} id={id} coordinate={coordinate} onSelected={() => onSelect(id)}>
+    <View collapsable={false} accessibilityLabel={name} style={[styles.marker, { backgroundColor, borderColor }]}>
+      <Ionicons name={!custom ? 'location' : maintenance ? 'construct-outline' : 'flash-outline'} size={16} color={iconColor} />
+    </View>
+  </PointAnnotation>;
 });
 
-const styles = StyleSheet.create({ map: { width: '100%', height: 380 }, marker: { width: 29, height: 29, borderRadius: radius.pill, borderWidth: 2, alignItems: 'center', justifyContent: 'center' } });
+const styles = StyleSheet.create({
+  map: { width: '100%', height: 380 },
+  marker: { width: 29, height: 29, borderRadius: radius.pill, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  gps: { width: 22, height: 22, borderRadius: radius.pill, borderWidth: 3, borderColor: '#fff' },
+});

@@ -24,6 +24,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+@lombok.extern.slf4j.Slf4j
 @Component
 @EnableConfigurationProperties({VietMapProperties.class, StationSuggestionProperties.class})
 public class VietMapClient {
@@ -95,23 +96,27 @@ public class VietMapClient {
     }
 
     public Route route(Point origin, Point destination) {
-        JsonNode body = get("route/v4", List.of(origin, destination), "", true);
+        var reply = get("route/v4", List.of(origin, destination), "", true);
+        JsonNode body = reply.body();
         JsonNode paths = body.path("paths");
         if (paths.isArray() && paths.isEmpty()) throw failure(ErrorCodes.SUGGESTION_UNREACHABLE, HttpStatus.UNPROCESSABLE_ENTITY);
         JsonNode path = paths.path(0);
         JsonNode geometry = path.path("points");
         boolean geoJson = geometry.isObject();
         JsonNode coordinates = geoJson ? geometry.path("coordinates") : geometry;
-        if (!coordinates.isArray() || coordinates.size() < 2) throw invalid();
+        if (!coordinates.isArray() || coordinates.size() < 2) {
+            throw reply.invalid(!paths.isArray() ? "missing_paths" : !coordinates.isArray()
+                    ? "invalid_polyline_type" : "short_polyline");
+        }
         List<Point> points = new ArrayList<>();
         for (JsonNode coordinate : coordinates) {
-            var point = new Point(number(coordinate.path(geoJson ? 1 : 0), false),
-                    number(coordinate.path(geoJson ? 0 : 1), false));
-            if (!point.valid()) throw invalid();
+            var point = new Point(reply.metric(coordinate.path(geoJson ? 1 : 0), "latitude"),
+                    reply.metric(coordinate.path(geoJson ? 0 : 1), "longitude"));
+            if (!point.valid()) throw reply.invalid("coordinate_range");
             points.add(point);
         }
-        return new Route(number(path.path("distance"), true) / 1000,
-                number(path.path("time"), true) / 60_000, List.copyOf(points));
+        return new Route(reply.metric(path.path("distance"), "distance") / 1000,
+                reply.metric(path.path("time"), "time") / 60_000, List.copyOf(points));
     }
 
     public Matrix matrix(Point origin, Point destination, List<Point> stations) {
@@ -137,30 +142,34 @@ public class VietMapClient {
         points.addAll(stations);
         String ids = IntStream.rangeClosed(1, stations.size()).mapToObj(Integer::toString).collect(Collectors.joining(";"));
         String axes = "&sources=" + encode(inbound ? "0" : ids) + "&destinations=" + encode(inbound ? ids : "0");
-        JsonNode body = get("matrix/v4", points, axes + "&annotation=distance", false);
+        var distanceReply = get("matrix/v4", points, axes + "&annotation=distance", false);
+        JsonNode body = distanceReply.body();
         int n = stations.size();
         int elements = n;
         if (UNREACHABLE_CODES.contains(body.path("code").asText(""))) {
             return new Direction(java.util.Collections.nCopies(n, null), elements);
         }
         JsonNode distances = body.path("distances");
-        if (!shape(distances, inbound, n)) throw invalid();
+        if (!shape(distances, inbound, n)) throw distanceReply.invalid("distance_shape");
+        var durationReply = distanceReply;
         JsonNode durations = body.path("durations");
         if (durations.isMissingNode() || durations.isNull()) {
-            JsonNode durationResponse = get("matrix/v4", points, axes + "&annotation=duration", false);
+            durationReply = get("matrix/v4", points, axes + "&annotation=duration", false);
+            JsonNode durationResponse = durationReply.body();
             elements += n;
             if (UNREACHABLE_CODES.contains(durationResponse.path("code").asText(""))) {
                 return new Direction(java.util.Collections.nCopies(n, null), elements);
             }
             durations = durationResponse.path("durations");
         }
-        if (!shape(durations, inbound, n)) throw invalid();
+        if (!shape(durations, inbound, n)) throw durationReply.invalid("duration_shape");
         List<Leg> legs = new ArrayList<>();
         for (int i = 0; i < n; i++) {
             int row = inbound ? 0 : i;
             int col = inbound ? i : 0;
             JsonNode distance = distances.path(row).path(col), time = durations.path(row).path(col);
-            legs.add(distance.isNull() || time.isNull() ? null : new Leg(number(distance, true) / 1000, number(time, true) / 60));
+            legs.add(distance.isNull() || time.isNull() ? null : new Leg(distanceReply.metric(distance, "distance") / 1000,
+                    durationReply.metric(time, "duration") / 60));
         }
         return new Direction(legs, elements);
     }
@@ -173,9 +182,42 @@ public class VietMapClient {
         return true;
     }
 
-    private JsonNode get(String path, List<Point> points, String query, boolean route) {
+    // Keep diagnostics per request. Never log a URL, response body, exception message or arbitrary provider text.
+    private record Reply(JsonNode body, String api, int status, int points, String matrix, long elapsedMs) {
+        CustomBusinessException invalid(String reason) {
+            return problem(reason, ErrorCodes.SUGGESTION_MAP_INVALID, HttpStatus.BAD_GATEWAY, null);
+        }
+
+        double metric(JsonNode value, String field) {
+            try {
+                return number(value, !field.equals("latitude") && !field.equals("longitude"));
+            } catch (CustomBusinessException ex) {
+                throw invalid("invalid_" + field);
+            }
+        }
+
+        CustomBusinessException problem(String reason, String error, HttpStatus mapped, Exception exception) {
+            String code = body == null ? "" : body.path("code").asText("");
+            String safeCode = code.isEmpty() ? "absent" : LIMIT_CODES.contains(code) || UNREACHABLE_CODES.contains(code)
+                    || "OK".equals(code) || code.matches("[0-9]{3}") ? code : "other";
+            JsonNode geometry = body == null ? null : body.path("paths").path(0).path("points");
+            if (geometry != null && geometry.isObject()) geometry = geometry.path("coordinates");
+            log.warn("VietMap api={} http={} code={} points={} matrix={} polyline={} elapsedMs={} reason={} exception={}",
+                    api, status, safeCode, points, matrix, geometry != null && geometry.isArray() ? geometry.size() : 0,
+                    elapsedMs, reason, exception == null ? "CustomBusinessException" : exception.getClass().getSimpleName());
+            return failure(error, mapped);
+        }
+    }
+
+    private Reply get(String path, List<Point> points, String query, boolean route) {
+        long start = System.nanoTime();
+        int status = 0;
+        String api = route ? path : path + (query.endsWith("duration") ? "/duration" : "/distance");
+        int n = points.size() - 1;
+        String matrix = route ? "-" : query.startsWith("&sources=0&") ? "1x" + n : n + "x1";
         if (settings.apiKey() == null || settings.apiKey().isBlank()) {
-            throw failure(ErrorCodes.SUGGESTION_MAP_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE);
+            throw new Reply(null, api, 0, points.size(), matrix, 0).problem("missing_key",
+                    ErrorCodes.SUGGESTION_MAP_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE, null);
         }
         StringBuilder url = new StringBuilder(BASE).append(path).append("?apikey=").append(encode(settings.apiKey()))
                 .append("&vehicle=car&points_encoded=false");
@@ -183,28 +225,48 @@ public class VietMapClient {
         try {
             var response = http.send(HttpRequest.newBuilder(URI.create(url + query))
                     .timeout(settings.requestTimeout()).GET().build(), HttpResponse.BodyHandlers.ofString());
-            int status = response.statusCode();
-            if (status == 401 || status == 403 || status == 423) throw failure(ErrorCodes.SUGGESTION_MAP_AUTH, HttpStatus.BAD_GATEWAY);
-            if (status == 429 || status == 503) throw failure(ErrorCodes.SUGGESTION_MAP_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE);
-            if (status == 504) throw failure(ErrorCodes.SUGGESTION_MAP_TIMEOUT, HttpStatus.GATEWAY_TIMEOUT);
-            JsonNode node = json.readTree(response.body());
-            if (node == null || !node.isObject()) throw invalid();
+            status = response.statusCode();
+            long elapsed = elapsedMs(start);
+            JsonNode node;
+            try {
+                node = json.readTree(response.body());
+            } catch (tools.jackson.core.JacksonException ex) {
+                if (status != 401 && status != 403 && status != 423 && status != 429 && status != 503 && status != 504) throw ex;
+                node = null;
+            }
+            var reply = new Reply(node, api, status, points.size(), matrix, elapsed);
+            if (status == 401 || status == 403 || status == 423)
+                throw reply.problem("auth", ErrorCodes.SUGGESTION_MAP_AUTH, HttpStatus.BAD_GATEWAY, null);
+            if (status == 429 || status == 503)
+                throw reply.problem("unavailable", ErrorCodes.SUGGESTION_MAP_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE, null);
+            if (status == 504)
+                throw reply.problem("timeout", ErrorCodes.SUGGESTION_MAP_TIMEOUT, HttpStatus.GATEWAY_TIMEOUT, null);
+            if (node == null || !node.isObject()) throw reply.invalid("invalid_body");
             String code = node.path("code").asText("");
-            if (LIMIT_CODES.contains(code)) throw failure(ErrorCodes.SUGGESTION_MAP_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE);
+            if (LIMIT_CODES.contains(code))
+                throw reply.problem("limit", ErrorCodes.SUGGESTION_MAP_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE, null);
             if (status >= 200 && status < 300 && UNREACHABLE_CODES.contains(code)) {
                 if (route) throw failure(ErrorCodes.SUGGESTION_UNREACHABLE, HttpStatus.UNPROCESSABLE_ENTITY);
-                return node;
+                return reply;
             }
-            if (status < 200 || status >= 300 || (!code.equals("OK") && (!route || !code.isEmpty()))) throw invalid();
-            return node;
+            if (status < 200 || status >= 300) throw reply.invalid("http_status");
+            if (!code.equals("OK") && (!route || !code.isEmpty())) throw reply.invalid("provider_code");
+            return reply;
         } catch (HttpTimeoutException e) {
-            throw failure(ErrorCodes.SUGGESTION_MAP_TIMEOUT, HttpStatus.GATEWAY_TIMEOUT);
+            throw new Reply(null, api, status, points.size(), matrix, elapsedMs(start))
+                    .problem("timeout", ErrorCodes.SUGGESTION_MAP_TIMEOUT, HttpStatus.GATEWAY_TIMEOUT, e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw failure(ErrorCodes.SUGGESTION_MAP_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE);
+            throw new Reply(null, api, status, points.size(), matrix, elapsedMs(start))
+                    .problem("interrupted", ErrorCodes.SUGGESTION_MAP_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE, e);
         } catch (IOException | IllegalArgumentException | tools.jackson.core.JacksonException e) {
-            throw invalid();
+            throw new Reply(null, api, status, points.size(), matrix, elapsedMs(start))
+                    .problem(status == 0 ? "transport" : "json", ErrorCodes.SUGGESTION_MAP_INVALID, HttpStatus.BAD_GATEWAY, e);
         }
+    }
+
+    private static long elapsedMs(long start) {
+        return java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
     }
 
     private static double number(JsonNode node, boolean nonnegative) {

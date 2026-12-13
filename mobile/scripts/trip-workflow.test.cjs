@@ -50,6 +50,112 @@ function loadSource(filename) {
 }
 
 const trips = (...parts) => path.resolve(__dirname, '../src/features/trips', ...parts);
+
+test('direct results render the validated destination list and a distinct empty state', () => {
+  const { tripSuggestionResponseSchema } = loadSource(trips('schemas/tripSuggestionResponse.ts'));
+  const { TRIP_COPY } = loadSource(trips('constants/tripCopy.ts'));
+  const result = {
+    mode: 'NO_CHARGE_REQUIRED', trip_summary: { initial_range_km: 120, direct_distance_km: 50 },
+    polyline: [{ latitude: 21, longitude: 105 }, { latitude: 21.2, longitude: 105.2 }],
+    corridor_stations: [], stations: [{
+      station_id: vehicleId, station_name: 'Station near B', address: 'Test', rank: 1,
+      latitude: 21.201, longitude: 105.2, compatible_connectors: [], recommended_connector: null,
+      geographic_distance_from_destination_km: 1, distance_from_origin_km: 51, total_distance_km: null,
+      drive_time_min: null, energy_needed_kwh: null, soc_on_arrival: null, soc_on_departure: null,
+      soc_at_destination: null, charge_time_min: null, estimated_cost_vnd: null,
+    }],
+  };
+  const session = { hasDestination: true, suggestion: tripSuggestionResponseSchema.parse({
+    success: true, data: { suggestion_id: vehicleId, result },
+  }).data };
+  const filename = trips('screens/TripSuggestionResultsScreen.tsx');
+  const screen = new Module(filename, module);
+  const stubs = {
+    react: { useMemo: fn => fn(), useState: value => [value] },
+    'react/jsx-runtime': require('react/jsx-runtime'),
+    '@tanstack/react-query': { useQuery: () => ({ data: session }), useMutation: () => ({}) },
+    'expo-router': { useRouter: () => ({}), useLocalSearchParams: () => ({}) },
+    'react-native': { StyleSheet: { create: styles => styles }, View: 'View', Pressable: 'Pressable' },
+    '@/constants/theme': { Colors: { light: {} } },
+    '@/hooks/use-color-scheme': { useColorScheme: () => 'light' },
+    '@/src/constants/theme': { spacing: {}, typography: {}, radius: {} },
+    '@/src/lib/logging/devLogger': { createDevLogger: () => ({}) },
+    '../constants/tripCopy': { TRIP_COPY },
+    '../utils/tripPlanActions': loadSource(trips('utils/tripPlanActions.ts')),
+    '../utils/suggestionSession': { suggestionResultKey: () => [] },
+    '../hooks/useTripOperation': { useTripOperation: () => ({}) },
+    '../services/tripWorkflowService': { tripWorkflowService: {} },
+  };
+  screen.require = name => stubs[name] ?? new Proxy({}, { get: (_, key) => String(key) });
+  screen._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText, filename);
+  function render(node) {
+    if (Array.isArray(node)) return node.map(render).join(' ');
+    if (!node || typeof node !== 'object') return String(node ?? '');
+    if (typeof node.type === 'function') return render(node.type(node.props));
+    return [node.props.label, render(node.props.children)].join(' ');
+  }
+  const filled = render(screen.exports.TripSuggestionResultsScreen());
+  assert.ok(filled.includes('Station near B') && filled.includes(TRIP_COPY.destinationStations));
+  assert.ok(filled.includes('Cách điểm đến khoảng 1 km') && filled.includes('Chi tiết trạm'));
+  assert.ok(!filled.includes(TRIP_COPY.emptyDestination));
+  session.suggestion.result.stations = [];
+  const empty = render(screen.exports.TripSuggestionResultsScreen());
+  assert.ok(empty.includes(TRIP_COPY.emptyDestination) && empty.includes(TRIP_COPY.directPreview));
+  assert.ok(!empty.includes('Station near B'));
+});
+
+test('suggestion UI separates provider, validation and quota failures', async () => {
+  const { ApiError } = loadSource(path.resolve(__dirname, '../src/lib/api/apiError.ts'));
+  const { TRIP_COPY: copy } = loadSource(trips('constants/tripCopy.ts'));
+  let message, quota = false;
+  mocks.react = { useState: () => ['', value => { message = value; }], useRef: () => ({ current: false }) };
+  const { useTripOperation } = loadSource(trips('hooks/useTripOperation.ts'));
+  delete mocks.react;
+  const { run } = useTripOperation(() => { quota = true; });
+  for (const [status, code, expected] of [
+    [502, 'suggestion-map-invalid', copy.invalidRoute], [503, 'suggestion-map-unavailable', copy.mapUnavailable],
+    [504, 'suggestion-map-timeout', copy.mapUnavailable], [400, 'invalid-request', copy.invalidParameters],
+    [429, 'suggestion-quota-exhausted', ''],
+  ]) {
+    await run('suggest', async () => { throw new ApiError(status, 'error.' + code); }, copy.calculationFailed);
+    assert.equal(message, expected);
+  }
+  assert.equal(quota, true);
+});
+const { tripMapGeometry } = loadSource(trips('utils/tripMapGeometry.ts'));
+
+test('VietMap preserves the split, endpoints, blocked station and GeoJSON axis order', () => {
+  const start = { latitude: 21, longitude: 105 };
+  const limit = { latitude: 21.5, longitude: 106 };
+  const end = { latitude: 20, longitude: 107 };
+  const points = [start, limit, end];
+  const map = tripMapGeometry({ points, reachable: [start, limit], beyondReserve: [limit, end], endLabel: 'Blocked' });
+  assert.deepEqual(map.lines.map(line => line.id), ['reachable', 'beyond']);
+  assert.deepEqual(map.lines[0].shape.coordinates, [[105, 21], [106, 21.5]]);
+  assert.deepEqual(map.lines[1].shape.coordinates, [[106, 21.5], [107, 20]]);
+  assert.deepEqual(map.markers.find(m => m.id === 'limit').coordinate, [106, 21.5]);
+  assert.equal(map.markers.find(m => m.id === 'end').label, 'Blocked');
+  assert.deepEqual([map.west, map.east, map.south, map.north], [105, 107, 20, 21.5]);
+  assert.deepEqual(tripMapGeometry({ points }).lines.map(line => line.id), ['route']);
+  assert.deepEqual(tripMapGeometry({ points, reachable: points, beyondReserve: [] }).lines.map(line => line.id), ['reachable']);
+  assert.equal(tripMapGeometry({ points: [start] }), null);
+  assert.equal(tripMapGeometry({ points: [start, { latitude: 99, longitude: 10 }] }), null);
+});
+
+test('VietMap joins stops by station id, keeps route order and omits missing coordinates', () => {
+  const points = [{ latitude: 21, longitude: 106 }, { latitude: 22, longitude: 107 }];
+  const stations = ['a', 'b', 'c', 'c'].map((station_id, i) => ({
+    station_id, station_name: station_id, latitude: 20 + i, longitude: 105 + i,
+  }));
+  stations.push({ station_id: 'missing' });
+  const stops = [{ station_id: 'c' }, { station_id: 'a' }];
+  const preview = tripMapGeometry({ points, stations, stops });
+  assert.deepEqual(preview.markers.slice(0, -2).map(m => [m.id, m.symbol]), [['a', '2'], ['c', '1']]);
+  assert.equal(preview.west, 105);
+  assert.equal(tripMapGeometry({ points, stations }).markers.length, 5);
+});
 const { readTripDraft, saveTripDraft } = loadSource(trips('services/tripDraftStorage.ts'));
 const { initialTripDraft } = loadSource(trips('schemas/tripDraftSchema.ts'));
 const { toSuggestionInput } = loadSource(trips('utils/tripSuggestionInput.ts'));
