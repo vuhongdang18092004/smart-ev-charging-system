@@ -83,6 +83,22 @@ class RouteLegCacheTest {
         assertEquals(route, read(key));
     }
 
+    @Test void timedOutWaiterDoesNotDiscardSharedRoute() {
+        var gate = new CompletableFuture<Route>();
+        try {
+            var failure = assertThrows(CustomBusinessException.class,
+                    () -> cache.get(key, Duration.ofMillis(1), gate::join));
+            assertEquals(504, failure.getStatus().value());
+        } finally {
+            gate.complete(route);
+        }
+        assertEquals(route, read(key));
+        assertEquals(route, read(key));
+        assertEquals(0, calls.get());
+        assertEquals(1, cache.stats().misses());
+        assertTrue(cache.stats().hits() >= 1);
+    }
+
     @Test void waiterCancellationDoesNotCancelIndependentOrSharedWork() throws Exception {
         var gate = new CompletableFuture<Route>();
         var started = new CountDownLatch(1);

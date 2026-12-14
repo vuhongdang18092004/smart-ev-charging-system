@@ -68,7 +68,6 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
     selection.current = id;
     setSelection(id);
   }, []);
-  const [selectedConnectorId, chooseConnector] = useState<string>();
   const [sheetContent, setContent] = useState<SheetContent>('stations');
   const [sheetPosition, setPosition] = useState<SheetPosition>('closed');
   const [success, setSuccess] = useState('');
@@ -86,7 +85,6 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
     selectionRevision.current++;
     setPosition('closed');
     setSelectedStationId(undefined);
-    chooseConnector(undefined);
     setCommand({ target: 'fit' });
   }, [manualMode, setSelectedStationId]);
   const close = useCallback(() => {
@@ -117,13 +115,12 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
     if (selection.current === id && sheetContent === 'details' && sheetPosition === 'expanded') return;
     setSuccess('');
     setFromList(viaList);
-    if (id !== selection.current) chooseConnector(undefined);
     setSelectedStationId(id);
     open('details');
     setCommand({ target: 'station' });
   }, [open, setSelectedStationId, sheetContent, sheetPosition]);
   const automatic = useStationPreview(session, sheetContent === 'details'
-    ? selectedStationId : undefined, selectedConnectorId, sheetPosition === 'closed');
+    ? selectedStationId : undefined, sheetPosition === 'closed');
   const activeRoute = automatic.data;
   const previewCommand = useMemo<CameraCommand | undefined>(() =>
     activeRoute && command?.target === 'station' ? { target: 'fit' } : command, [activeRoute, command]);
@@ -131,8 +128,10 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
   const progressMutation = useMutation({ mutationFn: service.progress, retry: false });
   const saving = useMutation({ mutationFn: service.save });
   const [preview, setPreview] = useState<TripPlanPreview>();
-  const [manual, setManual] = useState<TripProgressStop[]>([]);
+  const [canRecalculate, setCanRecalculate] = useState(false);
   const [progress, setProgress] = useState<TripPlanProgress>();
+  const manual = useMemo<TripStop[]>(() => progress?.stops.map(({ station_id, connector_id }) =>
+    ({ station_id, connector_id })) ?? [], [progress]);
   const [rejected, setRejected] = useState<TripPlanProgress>();
   const [saved, setSaved] = useState(false);
   const { run, error, setError } = useTripOperation();
@@ -185,13 +184,13 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
     const adding = stops.length > manual.length;
     void run('progress', async () => {
       setSuccess('');
+      setCanRecalculate(false);
       let partialAddition = false;
       setRejected(undefined);
       setBlockedId(undefined);
       if (stops.length === 0) {
         setPlanDeadline(undefined);
         setSelectedStationId(undefined);
-        chooseConnector(undefined);
         setProgress(undefined);
         setPreview(undefined);
       } else {
@@ -202,6 +201,9 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
           updated = await progressMutation.mutateAsync({ suggestion_id: current.suggestion_id, source: 'manual', stops });
           log.debug('progress completed', { blocked: !!updated.blocked_station, complete: !!updated.preview });
         } catch (cause) {
+          if (cause instanceof ApiError && cause.code === 'error.trip-plan-invalid' && stops.some(s => s.connector_id)) {
+            setCanRecalculate(true);
+          }
           if (cause instanceof ApiError && cause.code === 'error.trip-preview-not-found') setSessionMissing(true);
           throw cause;
         }
@@ -219,7 +221,6 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
         setProgress(updated);
         setPreview(updated.preview ?? undefined);
       }
-      setManual(stops);
       log.debug('accepted stops updated', { count: stops.length });
       if (revision === selectionRevision.current) {
         if (adding) setSuccess(partialAddition ? 'Đã thêm trạm. Hãy chọn trạm tiếp theo.' : 'Đã thêm trạm. Hành trình đã đủ pin tới đích.');
@@ -294,10 +295,9 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
         verifying={!!pending?.some(stop => stop.station_id === selectedStationId && !manual.some(s => s.station_id === selectedStationId))}
         estimates={estimates} planExpired={planExpired} sessionExpired={sessionExpired}
         origin={origin} destination={destination} automatic={automatic} result={result} content={sheetContent} selectedStationId={selectedStationId}
-        manual={manual} progress={progress} preview={preview} rejected={rejected} saved={saved} saving={saving.isPending}
+        canRecalculate={canRecalculate} manual={manual} progress={progress} preview={preview} rejected={rejected} saved={saved} saving={saving.isPending}
         error={error} busy={busy} close={close} select={id => select(id, true)} showItinerary={() => open('itinerary')} prepare={prepare}
         editStops={editStops} moveStop={moveStop} save={save} showPreview={() => open('preview')} showList={() => open('stations')}
-        selectedConnectorId={selectedConnectorId} chooseConnector={chooseConnector}
         restore={() => { setError(''); setRejected(undefined); setBlockedId(undefined); setCommand({ target: 'fit' }); }} />
     </TripResultsSheet>
   </GestureHandlerRootView>;

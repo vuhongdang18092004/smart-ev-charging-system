@@ -36,6 +36,7 @@ class StationRoutePreviewTest {
     final String driver = "driver";
     Port port;
     long initialCalls;
+    long initialMatrices;
 
     long routes() {
         return mockingDetails(map).getInvocations().stream()
@@ -61,6 +62,8 @@ class StationRoutePreviewTest {
                 new DirectionalLegs(new Leg(5, 10), destination == null ? null : new Leg(120, 80))), 2));
         var result = service.suggest(driver, request, Locale.ROOT);
         initialCalls = routes();
+        initialMatrices = mockingDetails(map).getInvocations().stream()
+                .filter(call -> call.getMethod().getName().equals("matrix")).count();
         clearInvocations(map, membership);
         return new TripPlanRequest.StationRoute(result.suggestionId(), stationId);
     }
@@ -69,6 +72,8 @@ class StationRoutePreviewTest {
     void nearbyUsesAuthenticatedOriginWithoutRankingQuotaOrSave() {
         var s = new Point(10, 106.01);
         var request = session(null, s, 0);
+        assertEquals(0, initialCalls);
+        assertEquals(1, initialMatrices);
         when(map.route(A, s)).thenReturn(new Route(5, 10, List.of(A, s)));
         var result = new TripWorkflowController(service).stationRoute(() -> driver, request).getBody().data();
         assertEquals(Segment.ORIGIN_TO_STATION, result.segment());
@@ -120,6 +125,8 @@ class StationRoutePreviewTest {
         var s = new Point(10, 106.01);
         var slower = port(stationId, s, "DC", 25., BigDecimal.valueOf(30));
         var request = session(B, s, 120, slower);
+        assertEquals(1, initialCalls);
+        assertEquals(1, initialMatrices);
         assertThrows(CustomBusinessException.class, () -> service.stationRoute(driver, request));
         when(map.route(A, s)).thenReturn(new Route(5, 10, List.of(A, s)));
         when(map.route(s, B)).thenReturn(new Route(120, 80, List.of(s, B)));
@@ -250,6 +257,72 @@ class StationRoutePreviewTest {
         }
     }
 
+    @Test void threeStopsMatchIndependentEnergyAndCostLedger() {
+        var vehicle = new Trip(A, B, .8, .8, 10., trip(.8,60,400,.18).weights(),
+                MODEL, BRAND, 60, 400, .18 / 1.1, 7.4, 120., .1);
+        var request = new StationSuggestionRequest(UUID.randomUUID(), new StationSuggestionRequest.Coordinates(10.,106.,null),
+                new StationSuggestionRequest.Coordinates(10.,108.,null), .8,.8,.1,null,10.,5);
+        var points = List.of(A, new Point(10,106.5), new Point(10,107), new Point(10,107.5), B);
+        var ports = points.subList(1,4).stream().map(p ->
+                port(UUID.randomUUID(), p, "DC", 150., BigDecimal.valueOf(4000))).toList();
+        when(repo.fromOwnedVehicle(eq(driver), eq(request), anyString())).thenReturn(Optional.of(vehicle));
+        when(repo.hasConnectorTypes(MODEL)).thenReturn(true);
+        when(repo.ports(eq(vehicle), any())).thenReturn(ports);
+        when(membership.withSuggestionQuota(eq(driver), any())).thenAnswer(i -> i.getArgument(1, Supplier.class).get());
+        when(map.routeTimeout()).thenReturn(java.time.Duration.ofSeconds(5));
+        when(map.route(A,B)).thenReturn(new Route(630,420,points));
+        var result = service.suggest(driver, request, Locale.ROOT);
+        var id = result.suggestionId();
+        double[] km = {200,150,180,100}, drive = {140,100,120,60};
+        double[] arrivals = {.20,.35,.26}, energy = {36,27,32.4}, minutes = {18,13.5,16.2};
+        double[] costs = {144000,108000,129600};
+        for (int i=0; i<4; i++) {
+            var from = points.get(i);
+            var to = points.get(i+1);
+            when(map.route(from,to)).thenReturn(new Route(km[i],drive[i],List.of(from,to)));
+        }
+        when(map.route(points.get(1),B)).thenReturn(new Route(430,280,points.subList(1,5)));
+        when(map.route(points.get(2),B)).thenReturn(new Route(280,180,points.subList(2,5)));
+        var selected = new ArrayList<TripPlanRequest.ProgressStop>();
+        for (int i=0; i<3; i++) {
+            var p = ports.get(i);
+            when(repo.portsAtStation(eq(vehicle),eq(p.stationId()),any())).thenReturn(List.of(p));
+            selected.add(new TripPlanRequest.ProgressStop(p.stationId(),null));
+            var state = progress(id,selected.toArray(TripPlanRequest.ProgressStop[]::new));
+            assertNull(state.blockedStation());
+            assertEquals(i+1,state.stops().size());
+            var stop = state.stops().get(i);
+            assertEquals(p.connectorId(),stop.connectorId());
+            selected.set(i,new TripPlanRequest.ProgressStop(p.stationId(),stop.connectorId()));
+            assertEquals(arrivals[i],stop.arrivalSoc(),1e-9);
+            assertEquals(.8,stop.departureSoc(),1e-9);
+            assertEquals(120,stop.powerKw());
+            assertEquals(energy[i],stop.energyKwh(),1e-9);
+            assertEquals(minutes[i],stop.chargingMinutes(),1e-9);
+            assertEquals(costs[i],stop.costVnd().doubleValue(),1e-6);
+            if (i<2) {
+                assertNull(state.preview());
+                assertFalse(state.beyondReserve().isEmpty());
+            } else {
+                var plan = state.preview();
+                assertEquals(state.stops(),plan.stops());
+                assertEquals(630,plan.distanceKm());
+                assertEquals(420,plan.drivingMinutes());
+                assertEquals(47.7,plan.chargingMinutes(),1e-9);
+                assertEquals(467.7,plan.estimatedMinutes(),1e-9);
+                assertEquals(95.4,plan.energyKwh(),1e-9);
+                assertEquals(381600,plan.costVnd().doubleValue(),1e-6);
+                assertEquals(.5,plan.destinationSoc(),1e-9);
+            }
+        }
+        assertEquals(7,routes());
+        var auto = ports.stream().map(p -> new TripPlanRequest.ProgressStop(p.stationId(),null))
+                .toArray(TripPlanRequest.ProgressStop[]::new);
+        assertNotNull(progress(id,auto).preview());
+        assertEquals(7,routes());
+        verify(map,never()).matrix(any(),any(),anyList());
+    }
+
     @Test void compareProviderCallsWithAndWithoutStorage() {
         var cold = new StationRoutePreviewTest();
         var legs = org.springframework.test.util.ReflectionTestUtils.getField(cold.service, "legs");
@@ -263,6 +336,7 @@ class StationRoutePreviewTest {
 
     private List<Long> workflow(boolean cached) {
         var id = session(B, new Point(10,106.1), 500).suggestionId();
+        assertEquals(0, initialMatrices);
         var counts = new ArrayList<Long>();
         counts.add(initialCalls);
         var stops = new ArrayList<TripPlanRequest.ProgressStop>();

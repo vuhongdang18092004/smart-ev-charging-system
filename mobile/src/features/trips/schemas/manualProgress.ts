@@ -9,6 +9,7 @@ const stop = z.object({
   arrival_soc: soc, departure_soc: soc, distance_km: metric, driving_minutes: metric,
   energy_kwh: metric, power_kw: metric, charging_minutes: metric, cost_vnd: metric,
 });
+const stopFields = stop.keyof().options;
 const progress = z.object({
   reachable: z.array(coordinatesSchema).min(1),
   beyond_reserve: z.array(coordinatesSchema),
@@ -36,7 +37,7 @@ export function verifiedProgress(raw: unknown, requested: TripProgressStop[]) {
     (!requested[i].connector_id || s.connector_id === requested[i].connector_id))) return;
   if (preview) {
     if (blocked_station || beyond_reserve.length || preview.stops.length !== stops.length ||
-      !preview.stops.every((s, i) => s.station_id === stops[i].station_id && s.connector_id === stops[i].connector_id)) return;
+      !preview.stops.every((s, i) => stopFields.every(field => s[field] === stops[i][field]))) return;
   } else if (beyond_reserve.length < 2) return;
   return data;
 }

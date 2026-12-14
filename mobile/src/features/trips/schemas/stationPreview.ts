@@ -14,6 +14,12 @@ export const segmentSchema = z.object({
   soc_on_arrival: soc.nullish(), total_distance_km: metric, total_drive_time_min: metric,
 });
 
+export const directSchema = z.object({
+  plan_id: z.uuid(), source: z.literal('suggested'), polyline: line, distance_km: metric,
+  driving_minutes: metric, charging_minutes: metric, estimated_minutes: metric,
+  cost_vnd: metric, destination_soc: soc, stops: z.tuple([]),
+});
+
 // Display data only. A suggested plan ID must never enter the manual save flow.
 export const singleSchema = z.object({
   source: z.literal('suggested'), polyline: line, distance_km: metric,

@@ -60,7 +60,6 @@ export const TRIP_COPY = {
   destinationSoc: (soc: string) => `Pin khi đến đích ${soc}%`,
   manualStops: 'Tự chọn điểm dừng',
   manualLimit: 'Chọn từng trạm theo thứ tự muốn đến, tối đa 5 trạm. Hệ thống tự chọn cổng phù hợp.',
-  changeConnector: 'Đổi cổng sạc',
   rangeLegend: 'Xanh · Đi được với mức pin dự phòng. Đỏ · Vượt tầm pin.',
   moreChargingNeeded: 'Xe chưa đủ pin để đến đích. Hãy chọn điểm sạc tiếp theo.',
   remainingRange: (km: string) => `Tầm chạy sau lần sạc cuối: ${km} km`,

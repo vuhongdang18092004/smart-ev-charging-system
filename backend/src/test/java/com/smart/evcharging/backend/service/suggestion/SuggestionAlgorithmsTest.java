@@ -45,7 +45,12 @@ class SuggestionAlgorithmsTest {
         assertEquals(Mode.NO_CHARGE_REQUIRED,StationSuggestionServiceImpl.classify(e,100));
         assertEquals(Mode.SINGLE_STOP_POSSIBLE,StationSuggestionServiceImpl.classify(e,300));
         assertEquals(Mode.MULTI_STOP_REQUIRED,StationSuggestionServiceImpl.classify(e,400));
-        for (double soc : List.of(.05,.1)) {
+        double first = e.initialRange(), both = first + e.postChargeRange();
+        assertEquals(Mode.NO_CHARGE_REQUIRED,StationSuggestionServiceImpl.classify(e,first));
+        assertEquals(Mode.SINGLE_STOP_POSSIBLE,StationSuggestionServiceImpl.classify(e,Math.nextUp(first)));
+        assertEquals(Mode.SINGLE_STOP_POSSIBLE,StationSuggestionServiceImpl.classify(e,both));
+        assertEquals(Mode.MULTI_STOP_REQUIRED,StationSuggestionServiceImpl.classify(e,Math.nextUp(both)));
+        for (double soc : List.of(0.,.05,.1)) {
             Energy low = RangeCalculator.calculate(trip(soc,60,400,.15), SETTINGS);
             assertEquals(0,low.initialRange());
             assertEquals(Mode.INSUFFICIENT_INITIAL_RANGE,StationSuggestionServiceImpl.classify(low,1));

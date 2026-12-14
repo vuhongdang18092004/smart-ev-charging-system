@@ -26,6 +26,11 @@ const mocks = {
             },
           } } };
         }
+        if (url === '/v1/trips/preview') return {data:{success:true,data:{
+          plan_id:vehicleId, source:'suggested', stops:[], distance_km:10, driving_minutes:12,
+          charging_minutes:0, estimated_minutes:12, cost_vnd:0, destination_soc:.6,
+          polyline:[{latitude:10,longitude:106},{latitude:10,longitude:107}],
+        }}};
         return { data: { success: true, data: { route_plan_id: 'route', plan_id: 'preview', trip_id: 'trip' } } };
       },
     },
@@ -104,11 +109,12 @@ test('direct results render the validated destination list and a distinct empty 
   }
   const panel = screen.exports.TripResultsPanel;
   const stations = Array.from({ length: 8 }, (_, i) => ({ station_id: String(i), station_name: 'S' + i,
-    compatible_connectors: [{ id: 'ccs', current_type: 'DC' }] }));
+    compatible_connector_count: 1, available_compatible_connector_count: 0,
+    compatible_connectors: [{ id: 'ccs', code: 'CCS2', current_type: 'DC', connector_power_kw: 120, status: 'occupied' }] }));
   const manualResult = { mode: 'MULTI_STOP_REQUIRED', stations: [], corridor_stations: stations };
-  let chosen, pending, closed = 0;
+  let confirmation, pending, closed = 0;
   const draw = (overrides = {}) => panel({ result: manualResult, manual: [], content: 'details',
-    selectedStationId: '0', selectedConnectorId: chosen, chooseConnector: id => { chosen = id; },
+    selectedStationId: '0', busy: false, sessionExpired: false,
     editStops: stops => { pending = stops; }, close: () => closed++, ...overrides }).props.children;
   const [header, list] = draw({ content: 'stations' });
   assert.equal(list.props.data.length, 8);
@@ -119,19 +125,30 @@ test('direct results render the validated destination list and a distinct empty 
   const children = node => Array.isArray(node) ? node.flatMap(children)
     : node?.props ? [node.props, ...children(node.props.children)] : [];
   const button = label => children(draw()[1]).find(p => p.label?.startsWith(label));
-  button('Cổng 1').onPress();
-  assert.equal(chosen, 'ccs');
+  assert.equal(button('Cổng 1'), undefined);
+  assert.equal(button('Tự động chọn cổng'), undefined);
   assert.equal(pending, undefined);
-  button('Tự động chọn cổng').onPress();
-  assert.equal(chosen, undefined);
-  assert.equal(pending, undefined);
-  const confirm = props => children(draw(props)[2]).find(p => p.label);
-  assert.equal(confirm().label, 'Thêm vào hành trình');
+  const info = render(draw()[1]);
+  assert.match(info, /1 cổng tương thích.*0 đang rảnh/);
+  assert.match(info, /CCS2 · DC · 120 kW danh định/);
+  assert.doesNotMatch(info, /kW hiệu dụng/);
+  const confirm = props => children(draw(props)[2]).find(p => p.label === 'Thêm trạm vào hành trình' || p.label?.startsWith('Đang xác minh'));
+  assert.equal(confirm().disabled, false);
   confirm().onPress();
   assert.deepEqual(pending, [{station_id:'0'}]);
-  button('Cổng 1').onPress();
-  confirm().onPress();
-  assert.deepEqual(pending, [{station_id:'0', connector_id:'ccs'}]);
+  const manual = [{station_id:'1', connector_id:'C1'}];
+  confirm({manual}).onPress();
+  assert.deepEqual(pending, [...manual, {station_id:'0'}]);
+  assert.equal(confirm({manual:stations.slice(1,6)}).disabled,true);
+  stubs['react-native'].Alert = { alert: (_, message, buttons) => { confirmation = buttons; } };
+  children(draw({manual, canRecalculate:true})[2]).find(p => p.label === 'Tính lại cổng phù hợp').onPress();
+  assert.deepEqual(pending, [...manual, {station_id:'0'}]);
+  confirmation[1].onPress();
+  assert.deepEqual(pending, [{station_id:'1'}]);
+  const single = render(draw({result: {mode:'SINGLE_STOP_POSSIBLE', corridor_stations:[], stations:[
+    {...stations[0], recommended_connector:{id:'ccs'}, effective_charging_power_kw:80, charge_time_min:30}
+  ]}})[1]);
+  assert.match(single,/80 kW hiệu dụng.*Sạc 30 phút.*Cổng tham chiếu ·\s+CCS2 · DC/);
   assert.equal(confirm({ verifying:true, busy:true }).label, 'Đang xác minh chặng...');
   assert.equal(confirm({ verifying:true, busy:true }).disabled, true);
   assert.match(render(draw({error:'Mất kết nối mạng'})[2]), /Mất kết nối mạng/);
@@ -153,11 +170,14 @@ test('direct results render the validated destination list and a distinct empty 
   timeline._compile(ts.transpileModule(fs.readFileSync(timelineFile, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
   }).outputText, timelineFile);
-  const stops = ['North', 'South'].map(station_name => ({ station_name, station_id: station_name,
+  const stops = ['North', 'South'].map(station_name => ({ station_name, station_id: station_name, connector_id:"ccs", power_kw:80,
     arrival_soc: .2, departure_soc: .8, distance_km: 77, driving_minutes: 90 }));
   const text = render(timeline.exports.ManualTimeline({ manual: stops, progress: { stops, remaining_range_km: 90,
     last_leg: { distance_km: 55, driving_minutes: 40 }, preview: { destination_soc: .15 } },
-    result: { trip_summary: { initial_range_km: 100 }, corridor_stations: [] } }));
+    result: { trip_summary: { initial_range_km: 100 }, corridor_stations: [
+      {station_id:'North', compatible_connectors:[...stations[0].compatible_connectors, {id:'x'}]}] } }));
+  assert.match(text,/Cổng tham chiếu ·\s+CCS2 · DC.*80 kW hiệu dụng/);
+  assert.doesNotMatch(text,/Đổi cổng sạc/);
   assert.match(text, /Xuất phát.*North.*South.*55 km.*40 phút lái.*Điểm đến.*15%/);
 });
 
@@ -278,6 +298,80 @@ test('suggest and preview do not call the save endpoint', async () => {
   assert.deepEqual(calls.at(-1), ['/v1/trips', { plan_id: 'preview' }]);
 });
 
+test('count mobile requests across three suggestion modes, six edits and one explicit save', async t => {
+  const { axiosClient } = mocks['@/src/lib/api/axiosClient'];
+  const points = [{latitude:10,longitude:106},{latitude:10,longitude:108}];
+  const ids = [1,2,3].map(n => vehicleId.slice(0,-1) + n);
+  const modes = ['NEARBY','SINGLE_STOP_POSSIBLE','MULTI_STOP_REQUIRED'];
+  const summary = {initial_range_km:100,direct_distance_km:500};
+  const stop = ({station_id}) => ({station_id,connector_id:vehicleId,station_name:'S',distance_km:50,
+    driving_minutes:45,arrival_soc:.3,departure_soc:.8,energy_kwh:30,power_kw:60,charging_minutes:30,cost_vnd:120000});
+  const plan = (source,stops) => ({plan_id:vehicleId,source,stops,polyline:points,distance_km:500,driving_minutes:400,
+    charging_minutes:30*stops.length,estimated_minutes:400+30*stops.length,cost_vnd:120000*stops.length,destination_soc:.4});
+  const post = t.mock.method(axiosClient,'post', async (url, body) => {
+    let data;
+    switch (url) {
+      case '/v1/suggestions/stations':
+        data = {suggestion_id:vehicleId,result:{mode:modes.shift(),trip_summary:summary,stations:[],corridor_stations:[],polyline:points}};
+        break;
+      case '/v1/suggestions/stations/route':
+        data = {suggestion_id:vehicleId,station_id:vehicleId,mode:'NEARBY',segment:'ORIGIN_TO_STATION',
+          polyline:points,distance_km:5,drive_time_min:10,energy_feasible:true,total_distance_km:5,total_drive_time_min:10};
+        break;
+      case '/v1/trips/preview':
+        data = plan('suggested',body.stops.map(stop));
+        break;
+      case '/v1/trips/progress': {
+        const stops = body.stops.map(stop);
+        data = {stops,reachable:points,remaining_range_km:100,blocked_station:null,
+          beyond_reserve:stops.length===1 ? points : [],preview:stops.length===1 ? null : plan('manual',stops)};
+        break;
+      }
+      case '/v1/trips': data = {trip_id:vehicleId,route_plan_id:body.plan_id}; break;
+      default: assert.fail(url);
+    }
+    return {data:{success:true,data}};
+  });
+  const input = toSuggestionInput(draft);
+  for (const mode of [...modes]) {
+    const suggestion = await tripWorkflowService.suggest({...input,destination:mode==='NEARBY' ? null : points[1]});
+    if (mode !== 'MULTI_STOP_REQUIRED') await tripWorkflowService.stationPreview(suggestion.suggestion_id,mode,vehicleId,vehicleId);
+  }
+  let state;
+  const edits = [[0],[0,1],[0,1,2],[0,2],[2,0],[2,0]];
+  for (const [index,order] of edits.entries()) {
+    state = await tripWorkflowService.progress({source:'manual',suggestion_id:vehicleId,
+      stops:order.map(i => {
+        const accepted = state?.stops.find(item => item.station_id === ids[i]);
+        return accepted && index < edits.length-1 ? {station_id:ids[i],connector_id:accepted.connector_id} : {station_id:ids[i]};
+      })});
+  }
+  assert.equal(post.mock.callCount(),11);
+  await tripWorkflowService.save(state.preview.plan_id);
+  const urls = post.mock.calls.map(call => call.arguments[0]);
+  assert.deepEqual(Object.fromEntries([...new Set(urls)].map(url => [url,urls.filter(u => u===url).length])), {
+    '/v1/suggestions/stations':3,'/v1/suggestions/stations/route':1,'/v1/trips/preview':1,
+    '/v1/trips/progress':6,'/v1/trips':1,
+  });
+});
+
+test('direct preview rejects incomplete, failed or unexpected stop responses before rendering', async t => {
+  const input = { suggestion_id:vehicleId, source:'suggested', stops:[] };
+  const valid = { plan_id:vehicleId, source:'suggested', stops:[], distance_km:10, driving_minutes:12,
+    charging_minutes:0, estimated_minutes:12, cost_vnd:0, destination_soc:.6,
+    polyline:[{latitude:10,longitude:106},{latitude:10,longitude:107}] };
+  const response = {success:true,data:valid};
+  t.mock.method(mocks['@/src/lib/api/axiosClient'].axiosClient,'post',async () => ({data:response}));
+  assert.deepEqual(await tripWorkflowService.preview(input),valid);
+  for (const stops of [undefined,[{station_id:vehicleId}]]) {
+    response.data = {...valid,stops};
+    await assert.rejects(tripWorkflowService.preview(input),SuggestionResponseError);
+  }
+  response.data = valid;
+  response.success = false;
+  await assert.rejects(tripWorkflowService.preview(input),SuggestionResponseError);
+});
+
 test('a single selected stop requests progress and preserves the remaining red route', async (context) => {
   const { axiosClient } = mocks['@/src/lib/api/axiosClient'];
   const input = { suggestion_id: 'suggestion', source: 'manual', stops: [{ station_id: vehicleId }] };
@@ -292,6 +386,20 @@ test('a single selected stop requests progress and preserves the remaining red r
   assert.deepEqual(post.mock.calls[0].arguments.slice(0, 2), ['/v1/trips/progress', input]);
   await assert.rejects(tripWorkflowService.progress({ ...input, stops: [{ station_id: 'other' }] }), SuggestionResponseError);
   await assert.rejects(tripWorkflowService.progress({ ...input, stops: [{ station_id: vehicleId, connector_id: 'wrong' }] }), SuggestionResponseError);
+});
+
+test('manual preview cannot disagree with the accepted timeline for the same connector', async t => {
+  const input = { suggestion_id:vehicleId, source:'manual', stops:[{station_id:vehicleId}] };
+  const stop = {station_id:vehicleId, connector_id:vehicleId, station_name:'A', distance_km:50, driving_minutes:45,
+    arrival_soc:.3, departure_soc:.8, energy_kwh:30, power_kw:60, charging_minutes:30, cost_vnd:120000};
+  const reachable = [{latitude:10,longitude:106},{latitude:10,longitude:107}];
+  const preview = {plan_id:vehicleId,source:'manual',polyline:reachable,distance_km:90,driving_minutes:85,
+    charging_minutes:30,estimated_minutes:115,cost_vnd:120000,destination_soc:.6,stops:[{...stop}]};
+  const data = {stops:[stop],reachable,beyond_reserve:[],remaining_range_km:100,blocked_station:null,preview};
+  t.mock.method(mocks['@/src/lib/api/axiosClient'].axiosClient,'post',async () => ({data:{success:true,data}}));
+  assert.deepEqual(await tripWorkflowService.progress(input),data);
+  preview.stops[0].power_kw = 120;
+  await assert.rejects(tripWorkflowService.progress(input),SuggestionResponseError);
 });
 
 test('a malformed HTTP success is a response validation error', async (context) => {
@@ -379,7 +487,7 @@ test('result screen keeps selection by ID across geometry changes and ignores st
   result.trip_summary = { initial_range_km: 100 };
   const session = { expiresAt: Date.now() + 1200000, origin, destination, hasDestination: true, suggestion: { suggestion_id: 'id', result } };
   const state = [];
-  let index, request, finish, back, cleanup, requests = 0;
+  let index, request, finish, payload, fail, back, cleanup, requests = 0;
   const hooks = {
     useMemo: fn => fn(), useCallback: fn => fn,
     useRef: initial => state[index++] ??= { current: initial },
@@ -391,15 +499,17 @@ test('result screen keeps selection by ID across geometry changes and ignores st
   };
   const mocks = {
     react: hooks,
+    '@/src/lib/api/apiError': loadSource(path.resolve(__dirname, '../src/lib/api/apiError.ts')),
     'react-native': { View: 'View', BackHandler: { addEventListener: (_, fn) => {
       assert.equal(back, undefined);
       back = fn; return { remove: () => { back = undefined; } };
     } } }, 'react/jsx-runtime': require('react/jsx-runtime'),
     '@tanstack/react-query': {
       useQuery: () => ({ data: session }),
-      useMutation: () => ({ mutateAsync: () => {
+      useMutation: () => ({ mutateAsync: input => {
         requests++;
-        return new Promise(resolve => { finish = resolve; });
+        payload = input;
+        return new Promise((resolve,reject) => { finish = resolve; fail = reject; });
       } }),
     },
     'expo-router': { useRouter: () => ({}), useLocalSearchParams: () => ({}), useFocusEffect: fn => { cleanup?.(); cleanup = fn(); } },
@@ -447,8 +557,7 @@ test('result screen keeps selection by ID across geometry changes and ignores st
   assert.equal(render().map.points, result.polyline);
   render().map.onSelect('a');
   assert.equal(render().panel.automatic.id, 'a');
-  render().panel.chooseConnector('test');
-  assert.equal(render().panel.automatic.port, 'test');
+  assert.equal(render().panel.chooseConnector, undefined);
   render().map.onSelect('b');
   assert.equal(render().panel.selectedConnectorId, undefined);
   assert.equal(back(), true);
@@ -483,8 +592,9 @@ test('result screen keeps selection by ID across geometry changes and ignores st
   assert.deepEqual(render().panel.manual, []);
   assert.equal(render().map.rejectedStationId, 'a');
   assert.equal(requests, 2);
-  const a = { station_id: 'a' };
-  render().panel.editStops([a]);
+  const a = { station_id: 'a', connector_id:'C1' };
+  render().panel.editStops([{station_id:'a'}]);
+  assert.deepEqual(payload.stops,[{station_id:'a'}]);
   finish({ stops: [a], blocked_station: null, reachable: result.polyline, beyond_reserve: [] });
   await request;
   assert.equal(render().panel.content, 'stations');
@@ -525,13 +635,22 @@ test('result screen keeps selection by ID across geometry changes and ignores st
     assert.equal(render().panel.saved, false);
     assert.equal(render().panel.preview, undefined);
   } finally { Date.now = now; }
-  const b = { station_id: 'b' };
-  render().panel.editStops([a, b]);
+  const b = { station_id: 'b', connector_id:'C2' };
+  render().panel.editStops([a, {station_id:'b'}]);
+  assert.deepEqual(payload.stops,[a,{station_id:'b'}]);
   const accepted = { stops: [a, b], reachable: result.polyline, beyond_reserve: [], blocked_station: null };
   finish(accepted);
   await request;
-  for (const change of [p => p.moveStop(1, -1), p => p.editStops([a, { ...b, connector_id: 'other' }])]) {
-    change(render().panel);
+  assert.deepEqual(render().panel.manual,[a,b]);
+  render().panel.editStops([a,b,{station_id:'c'}]);
+  fail(new mocks['@/src/lib/api/apiError'].ApiError(422,'error.trip-plan-invalid'));
+  await assert.rejects(request);
+  assert.equal(render().panel.canRecalculate,true);
+  assert.deepEqual(render().panel.manual,[a,b]);
+  for (const proposed of [[b,a], [b]]) {
+    if (proposed.length === 2) render().panel.moveStop(1,-1);
+    else render().panel.editStops(proposed);
+    assert.deepEqual(payload.stops,proposed);
     assert.equal(render().panel.progress, accepted);
     finish({ stops: [], blocked_station: 'B', reachable: [], beyond_reserve: result.polyline });
     await request;
@@ -561,6 +680,27 @@ test('result screen keeps selection by ID across geometry changes and ignores st
   render().controls.list();
   assert.equal(render().sheet.position, 'collapsed');
   assert.equal(requests, sent);
+  render().panel.editStops(Array.from({length:6}, (_, i) => ({station_id:String(i)})));
+  assert.equal(requests,sent);
+  render().panel.editStops([a,{station_id:'b'}]);
+  const verified = {...b, station_name:'B', power_kw:80};
+  const preview = { source:'manual', plan_id:'valid', stops:[a,verified] };
+  finish({...accepted, stops:[a,verified], preview});
+  await request;
+  assert.deepEqual(render().panel.manual,[a,b]);
+  assert.equal(render().panel.preview,preview);
+  assert.equal(render().panel.content,'itinerary');
+  render().panel.save();
+  assert.equal(payload,'valid');
+  finish({});
+  await request;
+  assert.equal(render().panel.saved,true);
+  render().panel.editStops([a,b,{station_id:'c'}]);
+  fail(new mocks['@/src/lib/api/apiError'].ApiError(404,'error.trip-preview-not-found'));
+  await assert.rejects(request);
+  assert.equal(render().panel.sessionExpired,true);
+  assert.deepEqual(render().panel.manual,[a,b]);
+  assert.equal(render().panel.preview,preview);
 });
 
 test('summary accepts absent and nullable metrics but rejects malformed metrics', () => {
@@ -594,11 +734,13 @@ test('preview transport validates matching IDs, strips plan and never saves or r
   const polyline = [{ latitude: 21, longitude: 105 }, { latitude: 22, longitude: 106 }];
   const data = { suggestion_id: vehicleId, station_id: vehicleId, mode: 'NEARBY', segment: 'ORIGIN_TO_STATION',
     polyline, distance_km: 10, drive_time_min: 12, energy_feasible: true, total_distance_km: 10, total_drive_time_min: 12 };
-  const post = t.mock.method(axiosClient, 'post', async () => ({ data: { data } }));
+  const post = t.mock.method(axiosClient, 'post', async () => ({ data: { success:true, data } }));
   await tripWorkflowService.stationPreview(vehicleId, 'NEARBY', vehicleId);
   assert.deepEqual(post.mock.calls[0].arguments.slice(0,2), ['/v1/suggestions/stations/route',
     { suggestion_id: vehicleId, station_id: vehicleId }]);
   await assert.rejects(tripWorkflowService.stationPreview(vehicleId, 'NEARBY', 'other'));
+  post.mock.mockImplementationOnce(async () => ({data:{success:false,data}}));
+  await assert.rejects(tripWorkflowService.stationPreview(vehicleId, 'NEARBY', vehicleId), SuggestionResponseError);
   Object.assign(data, { source: 'suggested', plan_id: 'not-for-saving', driving_minutes: 12, charging_minutes: 8,
     cost_vnd: 100, estimated_minutes: 20, destination_soc: .3, stops: [{ station_id: vehicleId, connector_id: vehicleId,
       driving_minutes: 5, distance_km: 4, arrival_soc: .2, departure_soc: .8, cost_vnd: 100, charging_minutes: 8 }] });
@@ -609,7 +751,8 @@ test('preview transport validates matching IDs, strips plan and never saves or r
   data.polyline = [polyline[0], polyline[0]];
   await assert.rejects(tripWorkflowService.stationPreview(vehicleId, 'NEARBY', vehicleId));
   await assert.rejects(tripWorkflowService.stationPreview(vehicleId, 'MULTI_STOP_REQUIRED', vehicleId));
-  assert.equal(post.mock.callCount(), 5);
+  assert.equal(post.mock.callCount(), 6);
+  assert.equal(post.mock.calls.filter(call => call.arguments[0] === '/v1/trips/preview').length, 2);
 });
 
 test('automatic preview debounces, deduplicates, isolates keys, retries and stops at expiry', async t => {
@@ -642,10 +785,10 @@ test('automatic preview debounces, deduplicates, isolates keys, retries and stop
   const result = { mode: 'NEARBY', stations: ['a','b'].map(station_id => ({ station_id })) };
   const suggestion = { suggestion_id: 'one', result };
   const expiresAt = Date.now() + 600000;
-  const render = (id, port, paused) => { i = 0; return useStationPreview({ suggestion, expiresAt }, id, port, paused); };
+  const render = (id, paused) => { i = 0; return useStationPreview({ suggestion, expiresAt }, id, paused); };
   const tick = async ms => { t.mock.timers.tick(ms); await new Promise(resolve => setImmediate(resolve)); };
   assert.equal(render('a').loading, true);
-  render('a', undefined, true);
+  render('a', true);
   await tick(500);
   assert.equal(pending.length, 0);
   render('a');
@@ -665,7 +808,7 @@ test('automatic preview debounces, deduplicates, isolates keys, retries and stop
   pending[1].resolve('A');
   await tick(0);
   assert.equal(render('b').data, 'B');
-  assert.equal(render('b', undefined, true).data, 'B');
+  assert.equal(render('b', true).data, 'B');
   await tick(400);
   assert.equal(pending.length, 2);
   render();
@@ -686,9 +829,11 @@ test('automatic preview debounces, deduplicates, isolates keys, retries and stop
   await tick(0);
   assert.equal(render('a').data, 'new');
   result.mode = 'SINGLE_STOP_POSSIBLE';
-  render('a','p1');
+  result.stations[0].recommended_connector = {id:'p1',status:'occupied'};
+  render('a');
   await tick(400);
-  render('a','p2');
+  result.stations[0].recommended_connector = {id:'p2'};
+  render('a');
   await tick(400);
   assert.deepEqual(pending.slice(4).map(p => p.args[3]), ['p1','p2']);
   result.mode = 'MULTI_STOP_REQUIRED';

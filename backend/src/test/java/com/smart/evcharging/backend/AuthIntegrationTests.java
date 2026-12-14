@@ -567,6 +567,41 @@ class AuthIntegrationTests {
         }
         var charged = postData("/api/v1/trips",chargingSave,token,201);
         assertEquals(15.0, savedRadius(charged));
+        UUID savedPlan = UUID.fromString(charged.path("route_plan_id").asText());
+        assertEquals(chargingPlan.path("plan_id").asText(), savedPlan.toString());
+        var totals = jdbc.sql("""
+                select total_distance_km as distance_km, total_drive_time_min as driving_minutes,
+                       total_charge_time_min as charging_minutes, total_time_min as estimated_minutes,
+                       total_energy_kwh as energy_kwh, total_cost_vnd as cost_vnd
+                from route_plans where id=? and trip_id=?
+                """).params(savedPlan, UUID.fromString(charged.path("trip_id").asText())).query().singleRow();
+        totals.forEach((field,value) -> assertEquals(chargingPlan.required(field).asDouble(),
+                ((Number)value).doubleValue(), .005001, field));
+        var rows = jdbc.sql("""
+                select station_id, connector_id, soc_on_arrival as arrival_soc, soc_on_departure as departure_soc,
+                       distance_from_prev_km as distance_km, time_from_prev_min as driving_minutes,
+                       energy_charged_kwh as energy_kwh, charge_power_kw as power_kw,
+                       charge_time_min as charging_minutes, cost_vnd
+                from route_stops where route_plan_id=? order by sequence
+                """).param(savedPlan).query().listOfRows();
+        assertEquals(chargingPlan.required("stops").size(), rows.size());
+        for (int i = 0; i < rows.size(); i++) {
+            var expected = chargingPlan.path("stops").get(i);
+            rows.get(i).forEach((field,value) -> {
+                if (field.endsWith("_id")) assertEquals(expected.required(field).asText(),value.toString());
+                else assertEquals(expected.required(field).asDouble(), ((Number)value).doubleValue(),
+                        field.endsWith("_soc") ? .00005001 : .005001, field);
+            });
+        }
+        var listRequest = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/v1/saved-trips"))
+                .header("Authorization", "Bearer " + token).GET().build();
+        try (var client = HttpClient.newHttpClient()) {
+            var list = client.send(listRequest, HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, list.statusCode());
+            var first = new tools.jackson.databind.json.JsonMapper().readTree(list.body()).required("data").get(0);
+            assertEquals(charged.path("trip_id").asText(), first.required("id").asText());
+            assertTrue(first.hasNonNull("created_at"));
+        }
         assertEquals(connector, jdbc.sql("select connector_id from route_stops where route_plan_id=? order by sequence limit 1")
                 .param(UUID.fromString(charged.path("route_plan_id").asText())).query(UUID.class).single());
         assertEquals("occupied", jdbc.sql("select status from connectors where id=?").param(connector).query(String.class).single());

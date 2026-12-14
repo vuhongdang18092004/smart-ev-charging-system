@@ -16,12 +16,12 @@ export interface PreviewState {
   retry?: () => void;
 }
 
-export function useStationPreview(session: SuggestionSession, stationId?: string, connectorId?: string, paused = false): PreviewState {
+export function useStationPreview(session: SuggestionSession, stationId?: string, paused = false): PreviewState {
   const cache = useQueryClient();
   const { suggestion: { suggestion_id: id, result }, expiresAt } = session;
   const mode = result.mode;
   const station = result.stations.find(s => s.station_id === stationId);
-  const port = mode === 'SINGLE_STOP_POSSIBLE' ? connectorId ?? station?.recommended_connector?.id : undefined;
+  const port = mode === 'SINGLE_STOP_POSSIBLE' ? station?.recommended_connector?.id : undefined;
   const enabled = !!station && (mode === 'NEARBY' || mode === 'NO_CHARGE_REQUIRED' || mode === 'SINGLE_STOP_POSSIBLE');
   const [attempt, retry] = useState(0);
   const key = [id, mode, stationId, port, attempt].join('/');

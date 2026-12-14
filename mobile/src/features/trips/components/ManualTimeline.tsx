@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { BaseButton } from '@/src/components/base/BaseButton';
@@ -7,7 +6,7 @@ import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { formatVnd } from '@/src/lib/formatVnd';
 import { TRIP_COPY as copy } from '../constants/tripCopy';
-import type { Coordinates, SuggestionStation, TripPlanProgress, TripProgressStop, TripSuggestion } from '../types/tripWorkflow';
+import type { Coordinates, TripPlanProgress, TripProgressStop, TripSuggestion } from '../types/tripWorkflow';
 
 const distance = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
 const format = (n: number) => distance.format(n);
@@ -33,14 +32,12 @@ export function RejectedLeg({ rejected }: { rejected: TripPlanProgress }) {
 }
 
 export function ManualTimeline({ result, origin, destination, manual, progress, busy, moveStop, editStops, select,
-  showList, connectorLabel }: {
+  showList }: {
   result: TripSuggestion['result']; origin?: Coordinates; destination?: Coordinates | null;
   manual: TripProgressStop[]; progress?: TripPlanProgress; busy: boolean;
   moveStop: (i: number, offset: number) => void; editStops: (stops: TripProgressStop[]) => void;
   select: (id: string) => void; showList: () => void;
-  connectorLabel: (port: SuggestionStation['compatible_connectors'][number], i: number) => string;
 }) {
-  const [openStation, setOpenStation] = useState<string>();
   const colors = Colors[useColorScheme()];
   const summary = result.trip_summary;
   const last = progress?.last_leg;
@@ -55,7 +52,7 @@ export function ManualTimeline({ result, origin, destination, manual, progress, 
       const station = result.corridor_stations.find(item => item.station_id === stop.station_id);
       const connectors = station?.compatible_connectors ?? [];
       const verified = progress?.stops[index];
-      const selectedIndex = connectors.findIndex(port => port.id === verified?.connector_id);
+      const reference = connectors.find(port => port.id === verified?.connector_id);
       return <View key={stop.station_id} style={styles.group}>
         {verified && <ThemedText style={{ color: colors.icon }}>↓ {drive(verified.distance_km, verified.driving_minutes)}</ThemedText>}
         <DriverCard>
@@ -64,7 +61,7 @@ export function ManualTimeline({ result, origin, destination, manual, progress, 
               {index + 1} · {verified?.station_name ?? station?.station_name}  ↗
             </ThemedText>
           </Pressable>
-          {selectedIndex >= 0 && <ThemedText>{connectorLabel(connectors[selectedIndex], selectedIndex)}</ThemedText>}
+          {reference && <ThemedText>Cổng tham chiếu · {[reference.code || reference.name, reference.current_type].filter(Boolean).join(' · ')}</ThemedText>}
           {verified && <>
             <ThemedText>Pin {percent(verified.arrival_soc)} → {percent(verified.departure_soc)}</ThemedText>
             <ThemedText>{[
@@ -78,14 +75,6 @@ export function ManualTimeline({ result, origin, destination, manual, progress, 
           <BaseButton secondary label={copy.moveStopDown} disabled={busy || index === manual.length - 1} onPress={() => moveStop(index, 1)} />
           <BaseButton secondary label={copy.removeStop} disabled={busy}
             onPress={() => editStops(manual.filter((item) => item.station_id !== stop.station_id))} />
-          {connectors.length > 1 && <BaseButton secondary label={copy.changeConnector} disabled={busy}
-            onPress={() => setOpenStation(openStation === stop.station_id ? undefined : stop.station_id)} />}
-          {openStation === stop.station_id && connectors.map((connector, connectorIndex) => (
-            <BaseButton key={connector.id} secondary label={connectorLabel(connector, connectorIndex)}
-              disabled={busy || connectorIndex === selectedIndex}
-              onPress={() => { setOpenStation(undefined); editStops(manual.map((item, position) =>
-                position === index ? { ...item, connector_id: connector.id } : item)); }} />
-          ))}
         </DriverCard>
       </View>;
     })}

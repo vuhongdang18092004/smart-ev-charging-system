@@ -8,7 +8,7 @@ import { ManualTimeline, RejectedLeg } from './ManualTimeline';
 import { useRouter } from 'expo-router';
 import { useMemo } from 'react';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -24,7 +24,7 @@ const distance = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
 export type SheetContent = 'stations' | 'details' | 'itinerary' | 'preview';
 
 export function TripResultsPanel({ clearStation, verifying, estimates, planExpired, sessionExpired, origin, destination, automatic, result, content, selectedStationId, manual, progress, rejected, preview, saved,
-  saving, busy, error, close, select, prepare, editStops, moveStop, save, restore, showPreview, showItinerary, showList, selectedConnectorId, chooseConnector }: {
+  saving, busy, error, close, select, prepare, editStops, moveStop, save, restore, showPreview, showItinerary, showList, canRecalculate }: {
   clearStation: () => void; verifying: boolean;
   estimates?: Estimates; planExpired?: boolean; sessionExpired?: boolean;
   origin?: Coordinates; destination?: Coordinates | null;
@@ -34,7 +34,7 @@ export function TripResultsPanel({ clearStation, verifying, estimates, planExpir
   saved: boolean; saving: boolean; busy: boolean; error: string; close: () => void; select: (id: string) => void;
   prepare: (stops: TripStop[]) => void; editStops: (stops: TripProgressStop[]) => void;
   moveStop: (index: number, offset: number) => void; save: () => void; restore: () => void; showPreview: () => void; showItinerary: () => void; showList: () => void;
-  selectedConnectorId?: string; chooseConnector: (id?: string) => void;
+  canRecalculate: boolean;
 }) {
   const colors = Colors[useColorScheme()];
   const router = useRouter();
@@ -53,8 +53,17 @@ export function TripResultsPanel({ clearStation, verifying, estimates, planExpir
       .filter(Boolean).join(' · ');
 
   const added = manual.some(stop => stop.station_id === selectedStationId);
+  const recalculate = actions.manual && canRecalculate && !sessionExpired && manual.length > 0 && (
+    <BaseButton secondary label="Tính lại cổng phù hợp" disabled={busy} onPress={() => Alert.alert(
+      'Tính lại cổng phù hợp?',
+      'Hệ thống sẽ chọn lại cổng cho tất cả trạm trong hành trình đã chấp nhận. Thay đổi vừa bị từ chối sẽ không được áp dụng.',
+      [{ text: 'Hủy', style: 'cancel' }, { text: 'Tính lại', onPress: () =>
+        editStops(manual.map(({ station_id }) => ({ station_id }))) }],
+    )} />
+  );
   const status = <>
       {!(actions.manual && details && !added) && !!error && <ThemedText accessibilityRole="alert">{error}</ThemedText>}
+      {(!details || added) && recalculate}
       {busy && !verifying && <ThemedText>{saving ? copy.savingTrip : actions.manual ? 'Đang xác minh các chặng…' : copy.calculating}</ThemedText>}
       {actions.manual && !saved && sessionExpired && <ThemedText accessibilityRole="alert">
         Phiên gợi ý đã hết hạn. Hãy tạo gợi ý mới để thay đổi hành trình.
@@ -77,6 +86,7 @@ export function TripResultsPanel({ clearStation, verifying, estimates, planExpir
   const coordinates = station?.latitude != null && station.longitude != null
     ? { lat: station.latitude, lng: station.longitude } : undefined;
   const single = result.mode === 'SINGLE_STOP_POSSIBLE';
+  const reference = station?.compatible_connectors.find(port => port.id === station.recommended_connector?.id);
   return <View style={styles.panel}>
     <View style={styles.stationHeading}>
       {details && <Pressable accessibilityRole="button" onPress={showList} hitSlop={8}>
@@ -100,12 +110,15 @@ export function TripResultsPanel({ clearStation, verifying, estimates, planExpir
         <RankedStationCard station={station} estimate={estimates?.get(station.station_id)} direct={direct} added={added} hideEstimate={!!automatic?.data || !!automatic?.error} />
         {!actions.manual && automatic && <StationPreviewDetails state={automatic} summary={result.trip_summary} clear={clearStation} />}
         {actions.manual && added && <BaseButton label="Quản lý điểm dừng" onPress={showItinerary} />}
-        {actions.manual && !added && <BaseButton secondary={!!selectedConnectorId} label="Tự động chọn cổng"
-          disabled={busy} onPress={() => chooseConnector()} />}
-        {station.compatible_connectors.map((port, i) => (actions.manual && !added) || single
-          ? <BaseButton key={port.id} secondary={(selectedConnectorId ?? (single ? station.recommended_connector?.id : undefined)) !== port.id} disabled={busy}
-              label={connectorLabel(port, i)} onPress={() => chooseConnector(port.id)} />
-          : <ThemedText key={port.id} style={styles.caption}>{connectorLabel(port, i)}</ThemedText>)}
+        {actions.manual ? <>
+          <ThemedText style={styles.caption}>{[...new Set(station.compatible_connectors.map(port =>
+            [port.code || port.name, port.current_type, port.connector_power_kw == null ? null :
+              distance.format(port.connector_power_kw) + ' kW danh định'].filter(Boolean).join(' · ')))].join(' / ')}</ThemedText>
+          <ThemedText style={styles.caption}>Hệ thống tự chọn cổng để ước tính thời gian sạc. Tình trạng cổng có thể thay đổi khi bạn đến trạm.</ThemedText>
+        </> : single ? reference && <ThemedText style={styles.caption}>
+          Cổng tham chiếu · {[reference.code || reference.name, reference.current_type].filter(Boolean).join(' · ')}
+        </ThemedText> : station.compatible_connectors.map((port, i) =>
+          <ThemedText key={port.id} style={styles.caption}>{connectorLabel(port, i)}</ThemedText>)}
         {actions.manual && !added && <ThemedText>{manual.length >= 5 ? "Đã đủ 5 điểm dừng" : "Chưa thêm vào hành trình"}</ThemedText>}
         <View style={styles.cardActions}>
           <BaseButton secondary label="Chi tiết trạm" style={styles.compactAction}
@@ -117,7 +130,7 @@ export function TripResultsPanel({ clearStation, verifying, estimates, planExpir
       </>}
       {actions.manual && !list && <>
         <ThemedText type="defaultSemiBold">Phương án đã chấp nhận · {manual.length}/5 điểm dừng</ThemedText>
-        <ManualTimeline {...{ result, origin, destination, manual, progress, busy, moveStop, editStops, select, showList, connectorLabel }} />
+        <ManualTimeline {...{ result, origin, destination, manual, progress, busy, moveStop, editStops, select, showList }} />
       </>}
       {!list && preview && !rejected && <DriverCard tone="subtle">
         <ThemedText type="defaultSemiBold">Phương án đã được kiểm tra</ThemedText>
@@ -142,10 +155,10 @@ export function TripResultsPanel({ clearStation, verifying, estimates, planExpir
     {station && actions.manual && !added && <View style={styles.footer}>
       {!!error && <ThemedText accessibilityRole="alert" style={styles.caption}>{error}</ThemedText>}
       {sessionExpired && !error && <ThemedText style={styles.caption}>Phiên đã hết hạn. Hãy tạo gợi ý mới.</ThemedText>}
-      <BaseButton label={verifying ? 'Đang xác minh chặng...' : 'Thêm vào hành trình'}
+      {recalculate}
+      <BaseButton label={verifying ? 'Đang xác minh chặng...' : 'Thêm trạm vào hành trình'}
         disabled={busy || sessionExpired || manual.length >= 5}
-        onPress={() => editStops([...manual, { station_id: station.station_id,
-          ...(selectedConnectorId ? { connector_id: selectedConnectorId } : {}) }])} />
+        onPress={() => editStops([...manual, { station_id: station.station_id }])} />
     </View>}
   </View>;
 }
@@ -163,7 +176,7 @@ function RankedStationCard({ estimate, station, direct, onSelect, added, selecte
   const expanded = !onSelect;
   const ports = [
     station.price_per_kwh == null ? null : formatVnd(station.price_per_kwh) + '/kWh',
-    station.effective_charging_power_kw == null ? null : distance.format(station.effective_charging_power_kw) + ' kW',
+    station.effective_charging_power_kw == null ? null : distance.format(station.effective_charging_power_kw) + ' kW hiệu dụng',
     station.compatible_connector_count == null ? null : station.compatible_connector_count + ' cổng tương thích',
     station.available_compatible_connector_count == null ? null : station.available_compatible_connector_count + ' đang rảnh',
   ].filter(Boolean).join(' · ');
