@@ -400,6 +400,7 @@ class AuthIntegrationTests {
         var origin = new Point(10,106);
         var stop = new Point(10,106.05);
         var destination = new Point(10,108);
+        when(vietMap.routeTimeout()).thenReturn(java.time.Duration.ofSeconds(5));
         when(vietMap.route(origin,destination)).thenReturn(new Route(220,180,List.of(origin,destination)));
         when(vietMap.route(origin,new Point(10,109))).thenThrow(new CustomBusinessException(
                 "error.suggestion-map-invalid", org.springframework.http.HttpStatus.BAD_GATEWAY));
@@ -480,7 +481,8 @@ class AuthIntegrationTests {
         when(vietMap.route(origin,destination)).thenReturn(new Route(420,370,List.of(origin,destination)));
         when(vietMap.route(stop,later)).thenReturn(new Route(170,150,List.of(stop,later)));
         when(vietMap.route(later,destination)).thenReturn(new Route(180,170,List.of(later,destination)));
-        var multi = postData(url,body.replace("0.95","0.40,\"search_radius_km\":15"),token,200);
+        String multiBody = body.replace("0.95","0.40,\"search_radius_km\":15");
+        var multi = postData(url,multiBody,token,200);
         assertEquals("MULTI_STOP_REQUIRED",multi.path("result").path("mode").asText());
         String manualPreview = """
                 {"suggestion_id":"%s","source":"manual","stops":[{"station_id":"%s","connector_id":"%s"},
@@ -508,7 +510,11 @@ class AuthIntegrationTests {
         assertEquals(firstProgress.path("reachable").get(firstProgress.path("reachable").size() - 1),
                 firstProgress.path("beyond_reserve").get(0));
         when(vietMap.route(origin, stop)).thenReturn(new Route(150, 110, List.of(origin, stop)));
-        var blocked = postData(progressUrl, firstStop, token, 200);
+        // Simulate a different road response in a fresh session. The original session keeps its verified leg.
+        assertTrue(postData(progressUrl, firstStop, token, 200).path("blocked_station").isNull());
+        String sessionId = multi.path("suggestion_id").asText();
+        String blockedId = postData(url, multiBody, token, 200).path("suggestion_id").asText();
+        var blocked = postData(progressUrl, firstStop.replace(sessionId, blockedId), token, 200);
         assertFalse(blocked.path("blocked_station").asText("").isBlank());
         assertEquals(0, blocked.path("stops").size());
         assertTrue(blocked.path("preview").isNull());
@@ -520,7 +526,8 @@ class AuthIntegrationTests {
         assertEquals(0L, savedTripsFor(driver.user().id()));
         assertEquals(404,request("/api/v1/trips/preview","POST",manualPreview,other.accessToken()));
         when(vietMap.route(later,destination)).thenReturn(new Route(300,250,List.of(later,destination)));
-        assertEquals(422,request("/api/v1/trips/preview","POST",manualPreview,token));
+        String longerId = postData(url, multiBody, token, 200).path("suggestion_id").asText();
+        assertEquals(422,request("/api/v1/trips/preview","POST",manualPreview.replace(sessionId, longerId),token));
         when(vietMap.route(later,destination)).thenReturn(new Route(180,170,List.of(later,destination)));
         var chargingPlan = postData("/api/v1/trips/preview",manualPreview,token,200);
         String chargingSave = "{\"plan_id\":\"" + chargingPlan.path("plan_id").asText() + "\"}";

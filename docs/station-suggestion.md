@@ -33,6 +33,14 @@ Kết quả gồm `suggestion_id`, `station_id`, `mode`, `segment`, `polyline`, 
 
 Xem chặng đến trạm và xem phương án một trạm dùng chung giới hạn 30 yêu cầu/phút/tài xế trên mỗi tiến trình, độc lập với quota gợi ý. Mobile chờ 400 ms khi chọn trạm và dùng lại dữ liệu hiển thị trong 3 phút theo phiên, trạm và cổng. Không tự gửi lại yêu cầu gợi ý khi nhận 404.
 
+## Cache chặng đường trên Backend
+
+Backend kiểm tra chủ phiên trước khi tra cứu. Khóa gồm UUID phiên, tọa độ chính xác theo chiều đi, provider, Route v4, loại xe và tùy chọn hình học. Tuyến A → B được đưa vào cache khi tạo gợi ý có điểm đến. Xem lại tuyến gốc vẫn dùng snapshot của gợi ý. Khi tính phương án mới, Backend đọc lại dữ liệu trạm và cổng, kiểm tra pin và tính chi phí kể cả khi đã có tuyến.
+
+Mỗi chặng chỉ lưu danh sách điểm bất biến, số km và số phút trong 5 phút từ lúc ghi. Giới hạn 64 chặng mỗi phiên, 512 chặng mỗi tiến trình và 16 MiB ước tính theo 512 byte mỗi chặng cộng 48 byte mỗi điểm. Backend loại chặng ít được dùng gần đây nhất khi vượt giới hạn. Việc dọn chạy lúc truy cập và mỗi phút. Các giới hạn này không bao gồm bộ nhớ lưu gợi ý, phương án hay các request đang xử lý.
+
+Tối đa 32 chặng khác nhau đang tải đồng thời qua cache trên mỗi tiến trình. Các yêu cầu cùng khóa chờ chung kết quả. Tuyến lỗi không được lưu. Progress và preview thủ công dùng chung giới hạn riêng 30 yêu cầu/phút/tài xế, kể cả khi có cache. Khi nhận 429, người dùng cần chờ rồi chủ động thử lại. Xem log DEBUG của RouteLegCache, VietMapClient và TripWorkflowServiceImpl để đối chiếu hit, miss, số lần chờ chung, loại bỏ, hết hạn, trọng số và thời gian. Khởi động lại tiến trình làm mất cả ba cache Backend.
+
 ## Xem trước và lưu hành trình
 
 Trong chế độ `MULTI_STOP_REQUIRED`, mobile gửi `POST /api/v1/trips/progress` ngay khi thêm hoặc chỉnh danh sách có từ 1 đến 5 điểm dừng. API yêu cầu `source=manual` và `station_id` cho mỗi điểm dừng. `connector_id` là tùy chọn. Khi thiếu, backend ưu tiên cổng tương thích đang rảnh rồi chọn công suất sạc hiệu dụng cao hơn trong các cổng đủ dữ liệu tính sạc. Khi có `connector_id`, backend kiểm tra và dùng cổng được chỉ định. Kết quả gồm `reachable`, `beyond_reserve`, `remaining_range_km` và các điểm dừng đã kiểm tra. Nếu một chặng đến trạm vượt tầm pin, `blocked_station` cho biết trạm bị chặn. Nếu chỉ chặng cuối đến đích vượt tầm pin, ứng dụng giữ các trạm đã chọn để người lái có thể thêm trạm tiếp theo. Backend chỉ cấp `preview.plan_id` khi toàn bộ hành trình khả thi. Người lái xác nhận lưu ở bước riêng.

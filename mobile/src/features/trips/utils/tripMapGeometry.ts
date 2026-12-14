@@ -22,10 +22,9 @@ function mapBounds() {
   return { bounds, include };
 }
 
-export function tripMapGeometry({ points, estimates, extension, previewStationId, reachable, beyondReserve, stations, stops, endLabel, origin, destination, rejectedStationId, pendingStationId }: TripRouteMapProps) {
+export function tripPath({ points, extension, reachable, beyondReserve }: Pick<TripRouteMapProps,
+  'points' | 'extension' | 'reachable' | 'beyondReserve'>) {
   const routeValid = points.length >= 2 && points.every(valid);
-  const start = origin ?? (routeValid ? points[0] : undefined);
-  const end = destination === undefined && routeValid ? points[points.length - 1] : destination;
   const lines: { id: string; shape: { type: 'LineString'; coordinates: MapPoint[] } }[] = [];
   function line(id: string, path?: Coordinates[]) {
     if (path && path.length > 1 && path.every(valid)) {
@@ -37,11 +36,21 @@ export function tripMapGeometry({ points, estimates, extension, previewStationId
   line('beyond', beyondReserve);
   line('extension', extension);
 
+  const pathBounds = mapBounds();
+  if (routeValid) points.forEach(p => pathBounds.include(point(p)));
+  if (extension?.length && extension.every(valid)) extension.forEach(p => pathBounds.include(point(p)));
+  return { lines, routeValid, pathBounds: pathBounds.bounds };
+}
+
+export function tripMapGeometry({ points, estimates, extension, previewStationId, reachable, beyondReserve, stations, stops, endLabel, origin, destination, rejectedStationId, pendingStationId }: TripRouteMapProps,
+  path = tripPath({ points, extension, reachable, beyondReserve })) {
+  const { lines, routeValid, pathBounds } = path;
+  const start = origin ?? (routeValid ? points[0] : undefined);
+  const end = destination === undefined && routeValid ? points[points.length - 1] : destination;
   const { bounds, include } = mapBounds();
   const blocked = mapBounds();
   if (rejectedStationId) lines.find(line => line.id === 'beyond')?.shape.coordinates.forEach(blocked.include);
-  if (routeValid) points.forEach(p => include(point(p)));
-  if (extension?.length && extension.every(valid)) extension.forEach(p => include(point(p)));
+  Object.assign(bounds, pathBounds);
   const markers: { id: string; coordinate: MapPoint; label: string; symbol: string; station?: boolean; warning?: boolean; estimate?: 'near' | 'far' | 'unknown'; numbered?: boolean }[] = [];
   const order = new Map(stops?.map(({ station_id }, index) => [station_id, index + 1]));
   const seen = new Set<string>();

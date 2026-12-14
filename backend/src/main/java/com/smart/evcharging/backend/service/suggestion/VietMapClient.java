@@ -95,8 +95,24 @@ public class VietMapClient {
         }
     }
 
+    private static final String ROUTE_PATH = "route/v4";
+    private static final String OPTIONS = "&vehicle=car&points_encoded=false";
+    public static final String ROUTING_PROFILE = BASE + ROUTE_PATH + OPTIONS;
+    private final java.util.concurrent.atomic.AtomicLong routeCalls = new java.util.concurrent.atomic.AtomicLong();
+
+    public Duration routeTimeout() { return settings.requestTimeout(); }
+
     public Route route(Point origin, Point destination) {
-        var reply = get("route/v4", List.of(origin, destination), "", true);
+        long start = System.nanoTime();
+        try {
+            return readRoute(origin, destination);
+        } finally {
+            log.debug("VietMap Route calls={} elapsedMs={}", routeCalls.get(), elapsedMs(start));
+        }
+    }
+
+    private Route readRoute(Point origin, Point destination) {
+        var reply = get(ROUTE_PATH, List.of(origin, destination), "", true);
         JsonNode body = reply.body();
         JsonNode paths = body.path("paths");
         if (paths.isArray() && paths.isEmpty()) throw failure(ErrorCodes.SUGGESTION_UNREACHABLE, HttpStatus.UNPROCESSABLE_ENTITY);
@@ -232,9 +248,10 @@ public class VietMapClient {
                     ErrorCodes.SUGGESTION_MAP_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE, null);
         }
         StringBuilder url = new StringBuilder(BASE).append(path).append("?apikey=").append(encode(settings.apiKey()))
-                .append("&vehicle=car&points_encoded=false");
+                .append(OPTIONS);
         for (Point point : points) url.append("&point=").append(encode(point.latitude() + "," + point.longitude()));
         try {
+            if (route) routeCalls.incrementAndGet();
             var response = http.send(HttpRequest.newBuilder(URI.create(url + query))
                     .timeout(settings.requestTimeout()).GET().build(), HttpResponse.BodyHandlers.ofString());
             status = response.statusCode();

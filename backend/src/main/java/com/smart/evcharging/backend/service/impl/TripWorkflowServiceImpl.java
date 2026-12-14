@@ -21,6 +21,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
+@lombok.extern.slf4j.Slf4j
 @Service
 @RequiredArgsConstructor
 public class TripWorkflowServiceImpl implements TripWorkflowService {
@@ -31,6 +32,23 @@ public class TripWorkflowServiceImpl implements TripWorkflowService {
     private final StationSuggestionProperties settings;
     private final VietMapClient map;
     private final ObjectMapper json;
+    private final RouteLegCache legs = new RouteLegCache();
+    private final java.util.concurrent.ScheduledExecutorService cleanup =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().factory());
+
+    @jakarta.annotation.PostConstruct
+    void startCleanup() {
+        cleanup.scheduleWithFixedDelay(legs::purge, 1, 1, java.util.concurrent.TimeUnit.MINUTES);
+    }
+
+    @jakarta.annotation.PreDestroy
+    void stopCleanup() { cleanup.shutdownNow(); }
+
+    private Route route(UUID session, Point from, Point to) {
+        var key = new RouteLegCache.Key(session, from, to, VietMapClient.ROUTING_PROFILE);
+        return legs.get(key, map.routeTimeout(), () -> map.route(from, to));
+    }
+
     private final TripPreviewCache<Computation> computations = new TripPreviewCache<>();
     private final TripPreviewCache<SaveCandidate> previews = new TripPreviewCache<>();
 
@@ -44,6 +62,11 @@ public class TripWorkflowServiceImpl implements TripWorkflowService {
                 .orElseThrow(() -> new CustomBusinessException(ErrorCodes.NOT_FOUND, HttpStatus.NOT_FOUND));
         var result = suggestion.computeForDriver(email, input, request.topK(), locale);
         UUID id = UUID.randomUUID();
+        if (input.destination() != null && result.tripSummary().directDistanceKm() != null
+                && result.tripSummary().directDriveTimeMin() != null && result.polyline().size() >= 2) {
+            legs.seed(new RouteLegCache.Key(id, input.origin(), input.destination(), VietMapClient.ROUTING_PROFILE),
+                    new Route(result.tripSummary().directDistanceKm(), result.tripSummary().directDriveTimeMin(), result.polyline()));
+        }
         computations.put(id, email, new Computation(request, input, result));
         return new Suggestion(id, result);
     }
@@ -52,11 +75,13 @@ public class TripWorkflowServiceImpl implements TripWorkflowService {
     private final Map<String, Deque<Long>> previewCalls = new HashMap<>();
     private static final int PREVIEWS_PER_MINUTE = 30;
 
-    private synchronized void reservePreview(String email) {
+    private final Map<String, Deque<Long>> manualCalls = new HashMap<>();
+
+    private synchronized void reserve(String email, Map<String, Deque<Long>> callsByDriver) {
         long now = System.currentTimeMillis();
         long cutoff = now - 60_000;
-        previewCalls.values().removeIf(times -> times.getLast() <= cutoff);
-        var calls = previewCalls.computeIfAbsent(email.toLowerCase(Locale.ROOT), ignored -> new ArrayDeque<>());
+        callsByDriver.values().removeIf(times -> times.getLast() <= cutoff);
+        var calls = callsByDriver.computeIfAbsent(email.toLowerCase(Locale.ROOT), ignored -> new ArrayDeque<>());
         while (!calls.isEmpty() && calls.getFirst() <= cutoff) calls.removeFirst();
         if (calls.size() >= PREVIEWS_PER_MINUTE)
             throw new CustomBusinessException("error.too-many-attempts", HttpStatus.TOO_MANY_REQUESTS);
@@ -65,6 +90,15 @@ public class TripWorkflowServiceImpl implements TripWorkflowService {
 
     @Override
     public StationRoutePreview stationRoute(String email, TripPlanRequest.StationRoute request) {
+        long start = System.nanoTime();
+        try {
+            return checkStationRoutePreview(email, request);
+        } finally {
+            log.debug("stationRoute elapsedMs={}", (System.nanoTime() - start) / 1_000_000);
+        }
+    }
+
+    private StationRoutePreview checkStationRoutePreview(String email, TripPlanRequest.StationRoute request) {
         var computation = computations.owned(request.suggestionId(), email);
         var result = computation.result();
         boolean direct = result.mode() == StationSuggestionResponse.Mode.NO_CHARGE_REQUIRED;
@@ -72,7 +106,7 @@ public class TripWorkflowServiceImpl implements TripWorkflowService {
         var station = result.stations().stream().filter(s -> s.stationId().equals(request.stationId()))
                 .findFirst().orElseThrow(TripWorkflowServiceImpl::invalid);
         Trip input = computation.input();
-        reservePreview(email);
+        reserve(email, previewCalls);
         var point = new Point(station.latitude(), station.longitude());
         if (!point.valid() || stations.portsAtStation(input, station.stationId(), null).stream()
                 .noneMatch(port -> point.equals(port.point()))) throw invalid();
@@ -80,7 +114,7 @@ public class TripWorkflowServiceImpl implements TripWorkflowService {
         Energy energy = RangeCalculator.calculate(input, settings);
         var summary = result.tripSummary();
         double startSoc = direct ? summary.socAtDestination() : energy.initialSoc();
-        Route leg = map.route(direct ? input.destination() : input.origin(), point);
+        Route leg = route(request.suggestionId(), direct ? input.destination() : input.origin(), point);
         double arrival = energy.socAfter(startSoc, leg.distanceKm());
         return new StationRoutePreview(request.suggestionId(), station.stationId(), result.mode(),
                 direct ? Segment.DESTINATION_TO_STATION : Segment.ORIGIN_TO_STATION,
@@ -91,20 +125,40 @@ public class TripWorkflowServiceImpl implements TripWorkflowService {
 
     @Override
     public Preview preview(String email, TripPlanRequest request) {
+        long start = System.nanoTime();
+        try {
+            return checkPreview(email, request);
+        } finally {
+            log.debug("preview elapsedMs={}", (System.nanoTime() - start) / 1_000_000);
+        }
+    }
+
+    private Preview checkPreview(String email, TripPlanRequest request) {
         Computation computation = computations.owned(request.suggestionId(), email);
         validatePreview(computation.result(), request);
-        if (request.source() == Source.suggested && !request.stops().isEmpty()) reservePreview(email);
+        if (request.source() == Source.manual) reserve(email, manualCalls);
+        if (request.source() == Source.suggested && !request.stops().isEmpty()) reserve(email, previewCalls);
         return calculatePlan(email, request, computation, false).preview();
     }
 
     @Override
     public Progress progress(String email, TripPlanRequest.Progress request) {
+        long start = System.nanoTime();
+        try {
+            return checkProgress(email, request);
+        } finally {
+            log.debug("progress elapsedMs={}", (System.nanoTime() - start) / 1_000_000);
+        }
+    }
+
+    private Progress checkProgress(String email, TripPlanRequest.Progress request) {
         Computation computation = computations.owned(request.suggestionId(), email);
         if (request.source() != Source.manual
                 || computation.result().mode() != StationSuggestionResponse.Mode.MULTI_STOP_REQUIRED
                 || request.stops().stream().map(TripPlanRequest.ProgressStop::stationId).distinct().count() != request.stops().size()) {
             throw invalid();
         }
+        reserve(email, manualCalls);
         var stops = request.stops().stream()
                 .map(stop -> new TripPlanRequest.Stop(stop.stationId(), stop.connectorId())).toList();
         try {
@@ -127,7 +181,7 @@ public class TripWorkflowServiceImpl implements TripWorkflowService {
             List<Port> ports = stations.portsAtStation(input, selected.stationId(), selected.connectorId());
             if (ports.isEmpty()) throw invalid();
             Port station = ports.getFirst();
-            Route leg = map.route(previous, station.point());
+            Route leg = route(request.suggestionId(), previous, station.point());
             if (allowPartial && !withinReserve(energy, soc, leg.distanceKm())) {
                 return partial(energy, soc, leg, geometry, stops, station.stationName());
             }
@@ -157,7 +211,7 @@ public class TripWorkflowServiceImpl implements TripWorkflowService {
         var summary = computation.result().tripSummary();
         Route last = request.stops().isEmpty() && request.source() == Source.suggested
                 ? new Route(summary.directDistanceKm(), summary.directDriveTimeMin(), computation.result().polyline())
-                : map.route(previous, input.destination());
+                : route(request.suggestionId(), previous, input.destination());
         double remainingRange = remainingRange(energy, soc);
         if (allowPartial && !withinReserve(energy, soc, last.distanceKm())) {
             return partial(energy, soc, last, geometry, stops, null);

@@ -425,6 +425,8 @@ test('result screen keeps selection by ID across geometry changes and ignores st
   result.polyline = [...result.polyline];
   const selected = render();
   assert.equal(selected.map.selectedStationId, 'a');
+  selected.map.onSelect('a');
+  assert.equal(render().map.command, selected.map.command);
   assert.equal(selected.panel.selectedStationId, 'a');
   assert.equal(selected.panel.content, 'details');
   assert.equal(requests, 0);
@@ -658,4 +660,17 @@ test('estimates use the last accepted station and retain every unique corridor m
   assert.deepEqual(symbols({}), ['≈', '1', '2', '⚡']);
   assert.deepEqual(symbols({ pendingStationId: '3' }), ['≈', '1', '2', '…']);
   assert.deepEqual(symbols({ rejectedStationId: '2' }), ['≈', '1', '×', '⚡']);
+});
+
+test('pending and rejected markers reuse GeoJSON without mutating the original bounds', () => {
+  const { tripPath } = loadSource(trips('utils/tripMapGeometry.ts'));
+  const points = [{latitude: 10, longitude: 105}, {latitude: 10, longitude: 106}];
+  const path = tripPath({ points });
+  const stations = [{station_id: 's', latitude: 10, longitude: 107}];
+  const pending = tripMapGeometry({ points, stations, pendingStationId: 's' }, path);
+  const rejected = tripMapGeometry({ points, stations, rejectedStationId: 's' }, path);
+  assert.equal(pending.lines, rejected.lines);
+  assert.equal(rejected.east, 107);
+  assert.equal(path.pathBounds.east, 106);
+  assert.equal(rejected.markers[0].symbol, '×');
 });

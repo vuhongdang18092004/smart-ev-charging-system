@@ -4,14 +4,16 @@ import { Camera, type CameraRef, LineLayer, MarkerView, PointAnnotation, ShapeSo
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { VietMapSurface, type MapStatus, useAnnotationBitmap } from '../../maps/components/VietMapSurface.native';
-import { tripMapGeometry } from '../utils/tripMapGeometry';
+import { tripMapGeometry, tripPath } from '../utils/tripMapGeometry';
 import type { TripRouteMapProps } from './TripRouteMap';
 
 export const TripRouteMap = memo(function TripRouteMap(props: TripRouteMapProps) {
   const { points, estimates, extension, previewStationId, reachable, beyondReserve, stations, stops, origin, destination, rejectedStationId, pendingStationId } = props;
+  const path = useMemo(() => tripPath({ points, extension, reachable, beyondReserve }),
+    [points, extension, reachable, beyondReserve]);
   const geometry = useMemo(() => tripMapGeometry({
     points, estimates, extension, previewStationId, reachable, beyondReserve, stations, stops, origin, destination, rejectedStationId, pendingStationId,
-  }), [points, estimates, extension, previewStationId, reachable, beyondReserve, stations, stops, origin, destination, rejectedStationId, pendingStationId]);
+  }, path), [path, points, estimates, extension, previewStationId, reachable, beyondReserve, stations, stops, origin, destination, rejectedStationId, pendingStationId]);
   if (!geometry) return null;
   return <RouteCanvas geometry={geometry} {...props} />;
 });
@@ -105,6 +107,12 @@ const RouteMarker = memo(function RouteMarker({ marker, selected, onSelect }: {
       <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: foreground, fontWeight: '700' }}>{symbol}</Text>
     </View>
   </PointAnnotation>;
+}, (prev, next) => {
+  const a = prev.marker, b = next.marker;
+  return prev.selected === next.selected && prev.onSelect === next.onSelect &&
+    a.id === b.id && a.symbol === b.symbol && a.label === b.label && a.station === b.station &&
+    a.warning === b.warning && a.numbered === b.numbered && a.estimate === b.estimate &&
+    a.coordinate[0] === b.coordinate[0] && a.coordinate[1] === b.coordinate[1];
 });
 
 const styles = StyleSheet.create({

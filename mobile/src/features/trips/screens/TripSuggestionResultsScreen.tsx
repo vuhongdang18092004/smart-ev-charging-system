@@ -62,7 +62,12 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
   const [settled, setSettled] = useState({ position: 'closed' as SheetPosition, height: 0, container: 0 });
   const [fromList, setFromList] = useState(false);
   const [command, setCommand] = useState<CameraCommand>();
-  const [selectedStationId, setSelectedStationId] = useState<string>();
+  const [selectedStationId, setSelection] = useState<string>();
+  const selection = useRef<string | undefined>(undefined);
+  const setSelectedStationId = useCallback((id?: string) => {
+    selection.current = id;
+    setSelection(id);
+  }, []);
   const [selectedConnectorId, chooseConnector] = useState<string>();
   const [sheetContent, setContent] = useState<SheetContent>('stations');
   const [sheetPosition, setPosition] = useState<SheetPosition>('closed');
@@ -79,7 +84,7 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
     setSelectedStationId(undefined);
     chooseConnector(undefined);
     setCommand({ target: 'fit' });
-  }, [manualMode]);
+  }, [manualMode, setSelectedStationId]);
   const close = useCallback(() => {
     selectionRevision.current++;
     setPosition('closed');
@@ -108,13 +113,14 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
     : height * (settled.position === 'expanded' ? 0.6 : settled.position === 'collapsed' ? 0.35 : 0);
   const compact = height - sheetHeight < 440 || summaryExpanded;
   const select = useCallback((id: string, viaList = false) => {
+    if (selection.current === id && sheetContent === 'details' && sheetPosition === 'expanded') return;
     setFromList(viaList);
     selectionRevision.current++;
+    if (id !== selection.current || manualMode) chooseConnector(undefined);
     setSelectedStationId(id);
-    if (id !== selectedStationId || manualMode) chooseConnector(undefined);
     open('details');
     setCommand({ target: 'station' });
-  }, [open, selectedStationId, manualMode]);
+  }, [open, manualMode, setSelectedStationId, sheetContent, sheetPosition]);
   const automatic = useStationPreview(session, sheetContent === 'details' && sheetPosition !== 'closed'
     ? selectedStationId : undefined, selectedConnectorId);
   const activeRoute = automatic.data;
@@ -227,6 +233,7 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
     : preview && (!previewStation || selectedStationId === previewStation.station_id) ? 'preview' : 'base';
   const mapProgress = rejected ?? progress;
   const reserve = result.battery_reserve_point;
+  const previewStationId = activeRoute ? selectedStationId : undefined;
   const route = useMemo(() => {
     if (mapProgress) return {
       points: [...mapProgress.reachable, ...mapProgress.beyond_reserve],
@@ -235,14 +242,14 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
     if (activeRoute) return {
       points: result.mode === 'NO_CHARGE_REQUIRED' ? result.polyline : activeRoute.polyline,
       extension: result.mode === 'NO_CHARGE_REQUIRED' ? activeRoute.polyline : undefined,
-      previewStationId: selectedStationId,
+      previewStationId,
     };
     if (routeView === 'preview' && preview) return { points: preview.polyline };
     const points = result.polyline;
     if (!actions.manual || !reserve) return { points };
     return { points, reachable: [...points.slice(0, reserve.segment_index + 1), reserve],
       beyondReserve: [reserve, ...points.slice(reserve.segment_index + 1)] };
-  }, [mapProgress, reserve, result.polyline, preview, actions.manual, routeView, result.mode, activeRoute, selectedStationId]);
+  }, [mapProgress, reserve, result.polyline, preview, actions.manual, routeView, result.mode, activeRoute, previewStationId]);
 
   const stations = result.corridor_stations.length ? result.corridor_stations : result.stations;
   const nextRange = progress ? progress.remaining_range_km : result.trip_summary.initial_range_km;
