@@ -3,11 +3,20 @@ package com.smart.evcharging.backend.service.suggestion;
 import static com.smart.evcharging.backend.service.suggestion.SuggestionData.*;
 
 import java.math.BigDecimal;
+import java.util.Comparator;
 
 public final class FeasibilityChecker {
     private FeasibilityChecker() {}
 
     public record Charging(Double vehiclePower, Double effectivePower, double energy, Double minutes, BigDecimal cost) {}
+    // Repository already restricts ports to compatible, operational connectors.
+    // Current occupancy is not a forecast of availability on arrival.
+    public record PortCharge(Port port, Charging charge) {
+        public static final Comparator<PortCharge> PLANNING_ORDER = Comparator
+                .comparing((PortCharge option) -> option.charge().effectivePower(), Comparator.reverseOrder())
+                .thenComparing(option -> option.port().connectorId());
+    }
+
     public record Soc(double arrival, double departure, Double destination) {}
 
     public static Soc evaluate(Energy e, double inboundKm, Double outboundKm, double toleranceKm) {

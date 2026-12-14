@@ -32,7 +32,9 @@ export function useTripOperation(onQuotaRejected?: () => void) {
           : operation === 'save' && failure.code === 'error.trip-preview-not-found'
           ? 'Phương án đã hết hiệu lực. Hãy xác minh lại trước khi lưu.'
           : tripErrorMessage(failure.code) ?? (failure.status === 404 && operation !== 'suggest' ? copy.previewExpired : fallback)
-        : failure instanceof Error ? failure.message : fallback;
+        : operation === 'progress' && failure instanceof SuggestionResponseError
+          ? 'Dữ liệu chặng trả về không hợp lệ. Hãy thử xác minh lại.'
+          : failure instanceof Error ? failure.message : fallback;
       log.warn('operation failed', { ...details, kind, operation });
       log.debug('mapped error to UI', { kind, operation, ui: message === fallback ? 'fallback' : 'specific' });
       setError(message);

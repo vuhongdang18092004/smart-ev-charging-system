@@ -71,16 +71,20 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
   const [selectedConnectorId, chooseConnector] = useState<string>();
   const [sheetContent, setContent] = useState<SheetContent>('stations');
   const [sheetPosition, setPosition] = useState<SheetPosition>('closed');
+  const [success, setSuccess] = useState('');
   const [blockedId, setBlockedId] = useState<string>();
   // A late response may update the accepted plan but must not reopen a dismissed sheet.
   const selectionRevision = useRef(0);
   const open = useCallback((content: SheetContent) => {
+    selectionRevision.current++;
     setExpanded(false);
     setContent(content);
     setPosition(content === 'stations' ? 'collapsed' : 'expanded');
   }, []);
   const clearSelection = useCallback(() => {
     if (manualMode) return;
+    selectionRevision.current++;
+    setPosition('closed');
     setSelectedStationId(undefined);
     chooseConnector(undefined);
     setCommand({ target: 'fit' });
@@ -88,8 +92,9 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
   const close = useCallback(() => {
     selectionRevision.current++;
     setPosition('closed');
-    clearSelection();
-  }, [clearSelection]);
+    setCommand({ target: 'hold' });
+    log.debug('sheet dismissed');
+  }, []);
   useFocusEffect(useCallback(() => {
     if (sheetPosition === 'closed') return;
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -101,33 +106,29 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
   }, [sheetPosition, sheetContent, fromList, open, close]));
 
   const onSettled = (position: SheetPosition, top: number) => {
-    if (position === 'closed') {
-      selectionRevision.current++;
-      if (sheetPosition !== 'closed') clearSelection();
-    }
+    if (position !== sheetPosition) return;
     setSettled({ position, container: height, height: position === 'closed' ? 0 : Math.max(0, height - top) });
-    setPosition(position);
     if (position === 'expanded') setExpanded(false);
   };
   const sheetHeight = settled.container === height ? settled.height
-    : height * (settled.position === 'expanded' ? 0.6 : settled.position === 'collapsed' ? 0.35 : 0);
+    : height * (settled.position === 'expanded' ? 0.6 : settled.position === 'collapsed' ? 0.50 : 0);
   const compact = height - sheetHeight < 440 || summaryExpanded;
   const select = useCallback((id: string, viaList = false) => {
     if (selection.current === id && sheetContent === 'details' && sheetPosition === 'expanded') return;
+    setSuccess('');
     setFromList(viaList);
-    selectionRevision.current++;
-    if (id !== selection.current || manualMode) chooseConnector(undefined);
+    if (id !== selection.current) chooseConnector(undefined);
     setSelectedStationId(id);
     open('details');
     setCommand({ target: 'station' });
-  }, [open, manualMode, setSelectedStationId, sheetContent, sheetPosition]);
-  const automatic = useStationPreview(session, sheetContent === 'details' && sheetPosition !== 'closed'
-    ? selectedStationId : undefined, selectedConnectorId);
+  }, [open, setSelectedStationId, sheetContent, sheetPosition]);
+  const automatic = useStationPreview(session, sheetContent === 'details'
+    ? selectedStationId : undefined, selectedConnectorId, sheetPosition === 'closed');
   const activeRoute = automatic.data;
   const previewCommand = useMemo<CameraCommand | undefined>(() =>
     activeRoute && command?.target === 'station' ? { target: 'fit' } : command, [activeRoute, command]);
   const previewMutation = useMutation({ mutationFn: service.preview });
-  const progressMutation = useMutation({ mutationFn: service.progress });
+  const progressMutation = useMutation({ mutationFn: service.progress, retry: false });
   const saving = useMutation({ mutationFn: service.save });
   const [preview, setPreview] = useState<TripPlanPreview>();
   const [manual, setManual] = useState<TripProgressStop[]>([]);
@@ -173,14 +174,18 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
   }
 
   function editStops(stops: TripProgressStop[]) {
-    if (!manualMode || busy || stops.length > 5) return;
+    if (!manualMode || busy) return;
+    if (stops.length > 5) return setError('Hành trình đã đủ 5 điểm dừng.');
     if (stops.length && (sessionExpired || Date.now() >= session.expiresAt)) {
       setError(copy.previewExpired);
       return;
     }
-    if (new Set(stops.map(stop => stop.station_id)).size !== stops.length) return;
+    if (new Set(stops.map(stop => stop.station_id)).size !== stops.length) return setError('Trạm đã có trong hành trình.');
     const revision = selectionRevision.current;
+    const adding = stops.length > manual.length;
     void run('progress', async () => {
+      setSuccess('');
+      let partialAddition = false;
       setRejected(undefined);
       setBlockedId(undefined);
       if (stops.length === 0) {
@@ -193,11 +198,14 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
         const deadline = Date.now() + sessionLifetime;
         let updated: TripPlanProgress;
         try {
+          log.debug('progress started', { count: stops.length });
           updated = await progressMutation.mutateAsync({ suggestion_id: current.suggestion_id, source: 'manual', stops });
+          log.debug('progress completed', { blocked: !!updated.blocked_station, complete: !!updated.preview });
         } catch (cause) {
           if (cause instanceof ApiError && cause.code === 'error.trip-preview-not-found') setSessionMissing(true);
           throw cause;
         }
+        partialAddition = adding && !updated.preview;
         if (updated.blocked_station) {
           setBlockedId(stops[updated.stops.length]?.station_id);
           setRejected(updated);
@@ -212,8 +220,10 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
         setPreview(updated.preview ?? undefined);
       }
       setManual(stops);
+      log.debug('accepted stops updated', { count: stops.length });
       if (revision === selectionRevision.current) {
-        open('itinerary');
+        if (adding) setSuccess(partialAddition ? 'Đã thêm trạm. Hãy chọn trạm tiếp theo.' : 'Đã thêm trạm. Hành trình đã đủ pin tới đích.');
+        open(partialAddition ? 'stations' : 'itinerary');
         setCommand({ target: 'fit' });
       }
       setSaved(false);
@@ -256,8 +266,10 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
   const estimates = useMemo(() => manualMode ? estimateStations(stations, manual, origin, nextRange) : undefined,
     [manualMode, stations, manual, origin, nextRange]);
   const pending = progressMutation.isPending ? progressMutation.variables?.stops : undefined;
-  const notice = error || gps.locationError || (busy ? (saving.isPending ? copy.savingTrip : manualMode ? 'Đang xác minh hành trình…' : copy.calculating)
+  const feedback = success || gps.locationError;
+  const notice = error || (busy ? (saving.isPending ? copy.savingTrip : manualMode ? 'Đang xác minh hành trình…' : copy.calculating)
     : rejected ? copy.stopUnreachable(rejected.blocked_station ?? '')
+    : feedback ? feedback
     : activeRoute && result.mode === 'NO_CHARGE_REQUIRED' ? 'Tuyến chính A → B · Đoạn tím B → trạm'
     : routeView === 'preview' ? [copy.preview, previewStation?.station_name].filter(Boolean).join(' · ')
     : !stations.length && result.mode === 'NO_CHARGE_REQUIRED' ? copy.emptyDestination
@@ -277,8 +289,10 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
         fit={() => setCommand({ target: 'fit' })} itinerary={actions.manual ? () => open('itinerary') : undefined} />
       </View>
     </View>
-    <TripResultsSheet position={sheetPosition} onSettled={onSettled}>
-      <TripResultsPanel estimates={estimates} planExpired={planExpired} sessionExpired={sessionExpired}
+    <TripResultsSheet containerHeight={height} visibleHeight={sheetHeight} position={sheetPosition} onSettled={onSettled}>
+      <TripResultsPanel clearStation={clearSelection}
+        verifying={!!pending?.some(stop => stop.station_id === selectedStationId && !manual.some(s => s.station_id === selectedStationId))}
+        estimates={estimates} planExpired={planExpired} sessionExpired={sessionExpired}
         origin={origin} destination={destination} automatic={automatic} result={result} content={sheetContent} selectedStationId={selectedStationId}
         manual={manual} progress={progress} preview={preview} rejected={rejected} saved={saved} saving={saving.isPending}
         error={error} busy={busy} close={close} select={id => select(id, true)} showItinerary={() => open('itinerary')} prepare={prepare}

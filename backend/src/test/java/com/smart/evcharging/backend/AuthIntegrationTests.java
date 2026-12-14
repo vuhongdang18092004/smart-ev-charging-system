@@ -460,12 +460,25 @@ class AuthIntegrationTests {
         assertEquals(0L,savedTripsFor(driver.user().id()));
         assertEquals(422,request("/api/v1/trips","POST",directSave,token));
 
+        jdbc.sql("update connectors set status='occupied' where id=?").param(connector).update();
+        var excluded = new java.util.ArrayList<UUID>();
+        UUID incompatible = connectorType("DC");
+        for (var state : List.of("maintenance", "out_of_service", "available")) {
+            excluded.add(jdbc.sql("insert into connectors(station_id,connector_type_id,power_kw,status) values(?,?,250,?) returning id")
+                    .params(stationId, state.equals("available") ? incompatible : type, state).query(UUID.class).single());
+        }
         var suggested = postData(url,body.replace("0.95","0.40,\"search_radius_km\":15"),token,200);
         assertEquals("SINGLE_STOP_POSSIBLE",suggested.path("result").path("mode").asText());
+        var recommendation = suggested.path("result").path("stations").get(0);
+        assertEquals(connector.toString(), recommendation.path("recommended_connector").path("id").asText());
+        assertEquals("occupied", recommendation.path("recommended_connector").path("status").asText());
+        assertEquals(80., recommendation.path("effective_charging_power_kw").asDouble());
         String singlePreview = """
                 {"suggestion_id":"%s","source":"suggested","stops":[{"station_id":"%s","connector_id":"%s"}]}
                 """.formatted(suggested.path("suggestion_id").asText(),stationId,connector);
         var single = postData("/api/v1/trips/preview",singlePreview,token,200);
+        assertEquals(connector.toString(), single.path("stops").get(0).path("connector_id").asText());
+        assertEquals(80., single.path("stops").get(0).path("power_kw").asDouble());
         String singleSave = "{\"plan_id\":\"" + single.path("plan_id").asText() + "\"}";
         assertEquals(422,request("/api/v1/trips","POST",singleSave,token));
         assertEquals(422,request("/api/v1/trips/preview","POST",singlePreview.replace("suggested","manual"),token));
@@ -484,6 +497,11 @@ class AuthIntegrationTests {
         String multiBody = body.replace("0.95","0.40,\"search_radius_km\":15");
         var multi = postData(url,multiBody,token,200);
         assertEquals("MULTI_STOP_REQUIRED",multi.path("result").path("mode").asText());
+        var corridor = multi.path("result").path("corridor_stations").valueStream()
+                .filter(item -> stationId.toString().equals(item.path("station_id").asText())).findFirst().orElseThrow();
+        assertEquals(1, corridor.path("compatible_connector_count").asInt());
+        assertEquals(0, corridor.path("available_compatible_connector_count").asInt());
+        assertEquals("occupied", corridor.path("compatible_connectors").get(0).path("status").asText());
         String manualPreview = """
                 {"suggestion_id":"%s","source":"manual","stops":[{"station_id":"%s","connector_id":"%s"},
                     {"station_id":"%s","connector_id":"%s"}]}
@@ -502,6 +520,12 @@ class AuthIntegrationTests {
         assertEquals(1, firstProgress.path("stops").size());
         assertEquals(connector.toString(), firstProgress.path("stops").get(0).path("connector_id").asText());
         String override = firstStop.replace(stationId + "\"", stationId + "\",\"connector_id\":\"" + slowerConnector + "\"");
+        for (UUID invalid : excluded) {
+            assertEquals(422, request(progressUrl, "POST", override.replace(slowerConnector.toString(), invalid.toString()), token));
+        }
+        assertEquals(422, request(progressUrl, "POST", override.replace(slowerConnector.toString(), laterConnector.toString()), token));
+        var explicitOccupied = postData(progressUrl, override.replace(slowerConnector.toString(), connector.toString()), token, 200);
+        assertEquals(connector.toString(), explicitOccupied.path("stops").get(0).path("connector_id").asText());
         var selectedProgress = postData(progressUrl, override, token, 200);
         assertEquals(slowerConnector.toString(), selectedProgress.path("stops").get(0).path("connector_id").asText());
         assertTrue(firstProgress.path("preview").isNull());
@@ -543,6 +567,9 @@ class AuthIntegrationTests {
         }
         var charged = postData("/api/v1/trips",chargingSave,token,201);
         assertEquals(15.0, savedRadius(charged));
+        assertEquals(connector, jdbc.sql("select connector_id from route_stops where route_plan_id=? order by sequence limit 1")
+                .param(UUID.fromString(charged.path("route_plan_id").asText())).query(UUID.class).single());
+        assertEquals("occupied", jdbc.sql("select status from connectors where id=?").param(connector).query(String.class).single());
         assertEquals(charged.path("trip_id").asText(),postData("/api/v1/trips",chargingSave,token,201).path("trip_id").asText());
         assertEquals(List.of(stationId, laterStation),jdbc.sql("select station_id from route_stops where route_plan_id=? order by sequence")
                 .param(UUID.fromString(charged.path("route_plan_id").asText())).query(UUID.class).list());

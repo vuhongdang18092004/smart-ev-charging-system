@@ -1,7 +1,7 @@
 import type { Estimates } from '../utils/manualStations';
 import type { Coordinates, SuggestionStation } from '../types/tripWorkflow';
 
-export type CameraCommand = { target: 'fit' | 'location' | 'station' | 'blocked' };
+export type CameraCommand = { target: 'hold' | 'fit' | 'location' | 'station' | 'blocked' };
 
 export interface TripRouteMapProps {
   estimates?: Estimates;

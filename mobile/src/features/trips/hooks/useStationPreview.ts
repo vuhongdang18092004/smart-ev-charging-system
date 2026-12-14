@@ -16,7 +16,7 @@ export interface PreviewState {
   retry?: () => void;
 }
 
-export function useStationPreview(session: SuggestionSession, stationId?: string, connectorId?: string): PreviewState {
+export function useStationPreview(session: SuggestionSession, stationId?: string, connectorId?: string, paused = false): PreviewState {
   const cache = useQueryClient();
   const { suggestion: { suggestion_id: id, result }, expiresAt } = session;
   const mode = result.mode;
@@ -39,7 +39,7 @@ export function useStationPreview(session: SuggestionSession, stationId?: string
   }, [cache, id, expiresAt]);
 
   useEffect(() => {
-    if (!enabled || !stationId || invalid || Date.now() >= expiresAt) return;
+    if (paused || !enabled || !stationId || invalid || Date.now() >= expiresAt) return;
     let active = true;
     const queryKey = [...previewPrefix, id, mode, stationId, port ?? 'auto'];
     const cached = cache.getQueryState<StationPreview>(queryKey);
@@ -70,7 +70,7 @@ export function useStationPreview(session: SuggestionSession, stationId?: string
       }
     }, fresh ? 0 : 400);
     return () => { active = false; clearTimeout(timer); };
-  }, [cache, enabled, expiresAt, id, invalid, key, mode, port, stationId]);
+  }, [cache, enabled, expiresAt, id, invalid, key, mode, paused, port, stationId]);
 
   if (!enabled) return {};
   if (invalid) return { error: copy.previewExpired };

@@ -27,7 +27,6 @@ function RouteCanvas({ geometry, rejectedStationId, previewStationId, selectedSt
   const [status, setStatus] = useState<MapStatus>('loading');
   const { west, east, south, north, markers, lines, blockedBounds } = geometry;
   const applied = useRef<TripRouteMapProps['command'] | null>(null);
-  const previousBottom = useRef(0);
   const [height, setHeight] = useState(0);
   const [defaults] = useState(() => ({ centerCoordinate: [(west + east) / 2, (south + north) / 2], zoomLevel: 12 }));
 
@@ -37,8 +36,7 @@ function RouteCanvas({ geometry, rejectedStationId, previewStationId, selectedSt
       return;
     }
     if (cameraPaused || !camera.current || !height || topPadding == null) return;
-    const changedInset = previousBottom.current !== bottomPadding;
-    if (applied.current === command && !changedInset) return;
+    if (applied.current === command || command?.target === 'hold') return;
     const available = Math.max(0, height - bottomPadding);
     // CameraStop.java converts padding with scaledDensity instead of density.
     const scale = Platform.OS === 'android' ? PixelRatio.getFontScale() : 1;
@@ -61,7 +59,6 @@ function RouteCanvas({ geometry, rejectedStationId, previewStationId, selectedSt
       } else {
         camera.current.fitBounds([east, north], [west, south], [paddingTop, 72, paddingBottom, 28], duration);
       }
-      previousBottom.current = bottomPadding;
       applied.current = command;
     });
     return () => cancelAnimationFrame(frame);

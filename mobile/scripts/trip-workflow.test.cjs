@@ -102,6 +102,39 @@ test('direct results render the validated destination list and a distinct empty 
     if (typeof node.type === 'function') return render(node.type(node.props));
     return [node.props.label, render(node.props.children)].join(' ');
   }
+  const panel = screen.exports.TripResultsPanel;
+  const stations = Array.from({ length: 8 }, (_, i) => ({ station_id: String(i), station_name: 'S' + i,
+    compatible_connectors: [{ id: 'ccs', current_type: 'DC' }] }));
+  const manualResult = { mode: 'MULTI_STOP_REQUIRED', stations: [], corridor_stations: stations };
+  let chosen, pending, closed = 0;
+  const draw = (overrides = {}) => panel({ result: manualResult, manual: [], content: 'details',
+    selectedStationId: '0', selectedConnectorId: chosen, chooseConnector: id => { chosen = id; },
+    editStops: stops => { pending = stops; }, close: () => closed++, ...overrides }).props.children;
+  const [header, list] = draw({ content: 'stations' });
+  assert.equal(list.props.data.length, 8);
+  assert.equal(list.props.style.flex, 1);
+  assert.equal(header.props.children.at(-1).props.accessibilityLabel, 'Đóng bảng');
+  for (const content of ['stations','details','itinerary']) draw({ content })[0].props.children.at(-1).props.onPress();
+  assert.equal(closed, 3);
+  const children = node => Array.isArray(node) ? node.flatMap(children)
+    : node?.props ? [node.props, ...children(node.props.children)] : [];
+  const button = label => children(draw()[1]).find(p => p.label?.startsWith(label));
+  button('Cổng 1').onPress();
+  assert.equal(chosen, 'ccs');
+  assert.equal(pending, undefined);
+  button('Tự động chọn cổng').onPress();
+  assert.equal(chosen, undefined);
+  assert.equal(pending, undefined);
+  const confirm = props => children(draw(props)[2]).find(p => p.label);
+  assert.equal(confirm().label, 'Thêm vào hành trình');
+  confirm().onPress();
+  assert.deepEqual(pending, [{station_id:'0'}]);
+  button('Cổng 1').onPress();
+  confirm().onPress();
+  assert.deepEqual(pending, [{station_id:'0', connector_id:'ccs'}]);
+  assert.equal(confirm({ verifying:true, busy:true }).label, 'Đang xác minh chặng...');
+  assert.equal(confirm({ verifying:true, busy:true }).disabled, true);
+  assert.match(render(draw({error:'Mất kết nối mạng'})[2]), /Mất kết nối mạng/);
   const filled = render(screen.exports.TripResultsPanel({ result: session.suggestion.result, content: 'stations', manual: [] }));
   assert.ok(filled.includes('Station near B') && filled.includes(TRIP_COPY.destinationStations));
   assert.ok(filled.includes('Cách điểm đến khoảng 1 km'));
@@ -454,6 +487,8 @@ test('result screen keeps selection by ID across geometry changes and ignores st
   render().panel.editStops([a]);
   finish({ stops: [a], blocked_station: null, reachable: result.polyline, beyond_reserve: [] });
   await request;
+  assert.equal(render().panel.content, 'stations');
+  assert.equal(render().sheet.position, 'collapsed');
   render().panel.close();
   assert.equal(render().sheet.position, 'closed');
   render().controls.itinerary();
@@ -513,6 +548,19 @@ test('result screen keeps selection by ID across geometry changes and ignores st
   assert.equal(requests, before);
   assert.equal(render().map.points, result.polyline);
   assert.equal(render().panel.progress, undefined);
+  render().map.onSelect('a');
+  render().panel.editStops([a]);
+  const sent = requests;
+  render().panel.close();
+  finish({ ...accepted, stops: [a] });
+  await request;
+  assert.equal(requests, sent);
+  assert.equal(render().sheet.position, 'closed');
+  assert.equal(render().map.command.target, 'hold');
+  assert.deepEqual(render().panel.manual, [a]);
+  render().controls.list();
+  assert.equal(render().sheet.position, 'collapsed');
+  assert.equal(requests, sent);
 });
 
 test('summary accepts absent and nullable metrics but rejects malformed metrics', () => {
@@ -594,9 +642,13 @@ test('automatic preview debounces, deduplicates, isolates keys, retries and stop
   const result = { mode: 'NEARBY', stations: ['a','b'].map(station_id => ({ station_id })) };
   const suggestion = { suggestion_id: 'one', result };
   const expiresAt = Date.now() + 600000;
-  const render = (id, port) => { i = 0; return useStationPreview({ suggestion, expiresAt }, id, port); };
+  const render = (id, port, paused) => { i = 0; return useStationPreview({ suggestion, expiresAt }, id, port, paused); };
   const tick = async ms => { t.mock.timers.tick(ms); await new Promise(resolve => setImmediate(resolve)); };
   assert.equal(render('a').loading, true);
+  render('a', undefined, true);
+  await tick(500);
+  assert.equal(pending.length, 0);
+  render('a');
   await tick(300);
   render('b');
   await tick(399);
@@ -613,6 +665,9 @@ test('automatic preview debounces, deduplicates, isolates keys, retries and stop
   pending[1].resolve('A');
   await tick(0);
   assert.equal(render('b').data, 'B');
+  assert.equal(render('b', undefined, true).data, 'B');
+  await tick(400);
+  assert.equal(pending.length, 2);
   render();
   render('a');
   await tick(0);
@@ -673,4 +728,102 @@ test('pending and rejected markers reuse GeoJSON without mutating the original b
   assert.equal(rejected.east, 107);
   assert.equal(path.pathBounds.east, 106);
   assert.equal(rejected.markers[0].symbol, '×');
+});
+
+function nativeFixture(name, react, overrides = {}) {
+  const filename = trips('components/' + name + '.tsx');
+  const mod = new Module(filename, module);
+  const deps = {
+    react, 'react/jsx-runtime': require('react/jsx-runtime'),
+    'react-native': { View: 'View', Platform: { OS:'android' }, PixelRatio: { getFontScale: () => 1 },
+      StyleSheet: {create: styles => styles} },
+    '@gorhom/bottom-sheet': {default: 'BottomSheet'},
+    '@/constants/theme': {Colors: {light:{}}},
+    '@/hooks/use-color-scheme': { useColorScheme: () => 'light' },
+    '@/src/lib/logging/devLogger': {createDevLogger: () => ({debug() {}})},
+    '../utils/tripMapGeometry': loadSource(trips('utils/tripMapGeometry.ts')),
+  };
+  mod.require = id => overrides[id] ?? deps[id] ?? new Proxy({}, { get: (_, key) => String(key) });
+  mod._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+    compilerOptions: {module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX},
+  }).outputText, filename);
+  return mod.exports;
+}
+
+test('fixed sheet sizes constrain viewport and ignore late open/close callbacks', () => {
+  const calls = [], settled = [], refs = [];
+  let i, effect;
+  const { TripResultsSheet } = nativeFixture('TripResultsSheet', {
+    useRef: initial => refs[i++] ??= { current: initial },
+    useLayoutEffect: fn => { effect = fn; },
+  });
+  const handle = { close: () => calls.push('close'), snapToIndex: n => calls.push(n) };
+  function draw(position, visibleHeight = 0) {
+    i = 0;
+    const {props} = TripResultsSheet({position, visibleHeight, containerHeight:800,
+      onSettled: p => settled.push(p)});
+    refs[0].current = handle;
+    effect();
+    return props;
+  }
+  draw('closed');
+  const list = draw('collapsed');
+  assert.equal(list.index, -1);
+  assert.deepEqual(list.snapPoints, ['50%', '60%']);
+  assert.equal(list.enableContentPanningGesture, false);
+  assert.equal(list.enableHandlePanningGesture, false);
+  assert.equal(list.children.props.style.height, 400 - list.handleStyle.height);
+  list.onChange(0,400);
+  assert.equal(draw('collapsed',399).children.props.style.height,375);
+  const detail = draw('expanded',480);
+  assert.equal(detail.children.props.style.height,456);
+  let closing;
+  const {TripResultsPanel} = nativeFixture('TripResultsPanel', {
+    useMemo: fn => fn(), useState: v => [v],
+  }, {
+    '@tanstack/react-query': {useQueryClient: () => ({})}, 'expo-router': {useRouter: () => ({})},
+    '@/src/constants/theme': {spacing:{},typography:{},radius:{}},
+    '../constants/tripCopy': loadSource(trips('constants/tripCopy.ts')),
+    '../utils/manualStations': loadSource(trips('utils/manualStations.ts')),
+    '../utils/tripPlanActions': loadSource(trips('utils/tripPlanActions.ts')),
+    '@gorhom/bottom-sheet': {BottomSheetFlatList:'List'},
+  });
+  const panel = TripResultsPanel({result:{mode:'MULTI_STOP_REQUIRED',corridor_stations:[],stations:[]},
+    content:'stations',manual:[],close: () => { closing = draw('closed',480); }});
+  panel.props.children[0].props.children.at(-1).props.onPress();
+  detail.onChange(1,320);
+  closing.onChange(-1,800);
+  const reopened = draw('collapsed');
+  closing.onClose();
+  reopened.onChange(0,400);
+  assert.deepEqual(calls,[0,1,'close',0]);
+  assert.deepEqual(settled,['collapsed','closed','collapsed']);
+});
+
+test('padding changes and dismissal never replay fit commands', () => {
+  const refs = [];
+  let i, fits = 0;
+  const {TripRouteMap} = nativeFixture('TripRouteMap.native', {
+    memo: fn => fn, useMemo: fn => fn(), useEffect: fn => fn(),
+    useRef: initial => refs[i++] ??= {current: initial},
+    useState: v => [v === 'loading' ? 'ready' : v === 0 ? 800 : v],
+  });
+  refs[0] = { current: { fitBounds: () => fits++ } };
+  const original = global.requestAnimationFrame;
+  global.requestAnimationFrame = callback => callback();
+  try {
+    const draw = (command,bottomPadding) => {
+      i = 0;
+      const canvas = TripRouteMap({command,bottomPadding,topPadding:60,
+        points:[{latitude:10,longitude:105},{latitude:11,longitude:106}]});
+      canvas.type(canvas.props);
+    };
+    const fit = {target:'fit'};
+    draw(fit,400);
+    draw(fit,480);
+    draw({target:'hold'},0);
+    assert.equal(fits,1);
+    draw({target:'fit'},0);
+    assert.equal(fits,2);
+  } finally { global.requestAnimationFrame = original; }
 });

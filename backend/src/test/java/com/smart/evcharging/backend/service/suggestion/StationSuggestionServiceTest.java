@@ -99,7 +99,7 @@ class StationSuggestionServiceTest {
     }
 
     @Test
-    void unknownMetricsAreExcludedWhenWeightedAndRemainNullOtherwise() {
+    void planningRequiresPowerEvenWithDistanceOnlyButUnweightedCostCanRemainUnknown() {
         var candidate = port(UUID.randomUUID(),new Point(10,106.04),"DC",null,null);
         prepare(.4,260,List.of(candidate));
         when(map.matrix(eq(A),eq(B),anyList())).thenReturn(new Matrix(List.of(
@@ -112,9 +112,11 @@ class StationSuggestionServiceTest {
         when(repository.ownedTrip(ID,EMAIL)).thenReturn(Optional.of(new Trip(t.origin(),t.destination(),
                 t.initialSoc(),t.targetSoc(),t.searchRadiusKm(),"{\"d\":1,\"t\":0,\"c\":0}",
                 t.modelId(),t.brandId(),t.battery(),t.nedcKm(),t.consumption(),t.acPower(),t.dcPower())));
+        assertEquals(NO_FEASIBLE_SINGLE_STOP, service.suggest(ID,EMAIL,null,Locale.ROOT).mode());
+        when(repository.ports(any(),any())).thenReturn(List.of(port(candidate.stationId(), candidate.point(),"DC",60.,null)));
         var ranked = service.suggest(ID,EMAIL,null,Locale.ROOT).stations().getFirst();
-        assertNull(ranked.chargeTimeMin());
-        assertNull(ranked.totalEstimatedTimeMin());
+        assertNotNull(ranked.chargeTimeMin());
+        assertNotNull(ranked.totalEstimatedTimeMin());
         assertNull(ranked.estimatedCostVnd());
         assertEquals(0,ranked.wsmScore());
     }
@@ -275,6 +277,93 @@ class StationSuggestionServiceTest {
         assertEquals(HttpStatus.GATEWAY_TIMEOUT,assertThrows(CustomBusinessException.class,
                 () -> service.suggest(ID,EMAIL,null,Locale.ROOT)).getStatus());
         verify(map,never()).matrix(any(),any(),anyList());
+    }
+
+    private static Port connector(UUID station, Point point, int id, String status, String current, Double power) {
+        return new Port(station, "Reference", "Fixture", point, BigDecimal.valueOf(4000), "open", station,
+                "Operator", new UUID(0, id), status, power, UUID.randomUUID(), "TEST", "Fixture", current);
+    }
+
+    @Test
+    void planningChoosesByEffectivePowerThenIdRegardlessOfOccupancy() {
+        var station = UUID.randomUUID();
+        var point = new Point(10,106.04);
+        var car = new Trip(A,B,.4,.85,10.,trip(.4,60,400,.15).weights(),MODEL,BRAND,60,400,.15,7.4,150.);
+        prepare(.4,260,List.of());
+        when(map.matrix(eq(A),eq(B),anyList())).thenReturn(new Matrix(List.of(
+                new DirectionalLegs(new Leg(75,60),new Leg(195,140))),2));
+        var fast = connector(station,point,2,"occupied","DC",120.);
+        var slow = connector(station,point,1,"available","DC",60.);
+        var ac = connector(station,point,3,"available","AC",250.);
+        when(repository.ports(any(),any())).thenReturn(List.of(ac,slow,fast));
+        var best = service.compute(car,null,Locale.ROOT).stations().getFirst();
+        assertEquals(fast.connectorId(),best.recommendedConnector().id());
+        assertEquals(120.,best.effectiveChargingPowerKw());
+        assertEquals(3,best.compatibleConnectorCount());
+        assertEquals(2,best.availableCompatibleConnectorCount());
+        assertEquals(best.energyNeededKwh()/120*60,best.chargeTimeMin(),1e-9);
+        assertEquals(200+best.chargeTimeMin(),best.rawCriteria().time(),1e-9);
+        assertEquals(0., best.wsmScore());
+        verify(map).route(A,B);
+        verify(map).matrix(eq(A),eq(B),eq(List.of(point)));
+
+        var capped = new Trip(A,B,.4,.85,10.,car.weights(),MODEL,BRAND,60,400,.15,7.4,120.);
+        for (String state : List.of("occupied","available")) {
+            var first = connector(station,point,1,state,"DC",180.);
+            var second = connector(station,point,2,"available","DC",120.);
+            when(repository.ports(any(),any())).thenReturn(List.of(second,first));
+            var tie = service.compute(capped,null,Locale.ROOT).stations().getFirst();
+            assertEquals(first.connectorId(),tie.recommendedConnector().id());
+            assertEquals(120.,tie.effectiveChargingPowerKw());
+            assertEquals(best.socAtDestination(), tie.socAtDestination());
+        }
+        when(repository.ports(any(),any())).thenReturn(List.of(ac));
+        assertEquals(7.4,service.compute(car,null,Locale.ROOT).stations().getFirst().effectiveChargingPowerKw());
+        var free = connector(station,point,4,"available","DC",150.);
+        when(repository.ports(any(),any())).thenReturn(List.of(fast,free));
+        assertEquals(free.connectorId(), service.compute(car,null,Locale.ROOT).stations().getFirst().recommendedConnector().id());
+    }
+
+    @Test
+    void singleStopNormalizesOnlyTheSelectedConnectorPerStation() {
+        var station = UUID.randomUUID();
+        var point = new Point(10,106.04);
+        var slow = connector(station,point,1,"available","DC",40.);
+        var fast = connector(station,point,2,"occupied","DC",80.);
+        var other = connector(UUID.randomUUID(),point,3,"available","DC",60.);
+        prepare(.4,260,List.of(slow,fast,other));
+        var legs = new DirectionalLegs(new Leg(75,60),new Leg(195,140));
+        when(map.matrix(eq(A),eq(B),anyList())).thenReturn(new Matrix(List.of(legs,legs),4));
+        var result = service.compute(trip(.4,60,400,.15),null,Locale.ROOT);
+        assertEquals(SINGLE_STOP_POSSIBLE,result.mode());
+        assertEquals(2,result.stations().size());
+        assertEquals(fast.connectorId(),result.stations().getFirst().recommendedConnector().id());
+        assertEquals(0.,result.stations().getFirst().normalizedCriteria().time());
+        assertEquals(1.,result.stations().getLast().normalizedCriteria().time());
+        verify(map).matrix(eq(A),eq(B),anyList());
+    }
+
+    @Test
+    void immediateModesKeepAllOptionsForNormalization() {
+        for (boolean nearby : List.of(true,false)) {
+            var station = UUID.randomUUID();
+            var p = nearby ? new Point(10,106.04) : new Point(10,108.04);
+            var slow = connector(station,p,1,"available","DC",40.);
+            var fast = connector(station,p,2,"occupied","DC",80.);
+            var other = connector(UUID.randomUUID(),p,3,"available","DC",60.);
+            prepare(.95,220,List.of(slow,fast,other));
+            var trip = withRadius(trip(.95,60,400,.15), nearby ? null : B, 10.);
+            var leg = new DirectionalLegs(new Leg(5,10),null);
+            when(map.matrix(eq(A),isNull(),anyList())).thenReturn(new Matrix(List.of(leg,leg),2));
+            var result = service.compute(trip,null,Locale.ROOT);
+            assertEquals(nearby ? NEARBY : NO_CHARGE_REQUIRED,result.mode());
+            var item = result.stations().stream().filter(r -> r.stationId().equals(station)).findFirst().orElseThrow();
+            assertEquals(1,item.availableCompatibleConnectorCount());
+            assertEquals(2,item.compatibleConnectorCount());
+            var second = result.stations().stream().filter(r -> r.stationId().equals(other.stationId())).findFirst().orElseThrow();
+            if (!nearby) assertEquals(1./3,second.normalizedCriteria().time(),1e-8);
+            else assertEquals(slow.connectorId(),item.recommendedConnector().id());
+        }
     }
 
     private void prepare(double soc, double km, List<Port> ports) {

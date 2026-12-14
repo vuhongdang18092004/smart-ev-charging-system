@@ -13,6 +13,7 @@ import com.smart.evcharging.backend.repository.StationSuggestionRepository;
 import com.smart.evcharging.backend.service.StationSuggestionService;
 import com.smart.evcharging.backend.service.TripWorkflowService;
 import com.smart.evcharging.backend.service.suggestion.*;
+import com.smart.evcharging.backend.service.suggestion.FeasibilityChecker.PortCharge;
 import com.smart.evcharging.backend.service.suggestion.SuggestionData.*;
 import java.math.BigDecimal;
 import java.util.*;
@@ -191,9 +192,7 @@ public class TripWorkflowServiceImpl implements TripWorkflowService {
             var selectedPort = ports.stream()
                     .map(port -> new PortCharge(port, FeasibilityChecker.charge(input, energy, port, stationSoc)))
                     .filter(option -> option.charge().effectivePower() != null && option.charge().cost() != null)
-                    .min(Comparator.<PortCharge, Boolean>comparing(option -> !"available".equals(option.port().connectorStatus()))
-                            .thenComparing(option -> option.charge().effectivePower(), Comparator.reverseOrder())
-                            .thenComparing(option -> option.port().connectorId()))
+                    .min(PortCharge.PLANNING_ORDER)
                     .orElseThrow(TripWorkflowServiceImpl::invalid);
             var port = selectedPort.port();
             var charge = selectedPort.charge();
@@ -227,8 +226,6 @@ public class TripWorkflowServiceImpl implements TripWorkflowService {
         return new Progress(preview.polyline(), List.of(), remainingRange, null, preview.stops(), preview,
                 new LastLeg(last.distanceKm(), last.minutes(), 0, destinationSoc, energy.reserveSoc(), distance));
     }
-
-    private record PortCharge(Port port, FeasibilityChecker.Charging charge) {}
 
     private static Progress partial(Energy energy, double soc, Route leg, List<Point> geometry,
             List<Stop> stops, String blockedStation) {

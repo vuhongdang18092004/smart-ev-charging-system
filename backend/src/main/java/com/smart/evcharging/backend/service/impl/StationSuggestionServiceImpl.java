@@ -13,6 +13,7 @@ import com.smart.evcharging.backend.service.StationSuggestionService;
 import com.smart.evcharging.backend.service.MembershipService;
 import com.smart.evcharging.backend.service.suggestion.*;
 import com.smart.evcharging.backend.service.suggestion.FeasibilityChecker.Charging;
+import com.smart.evcharging.backend.service.suggestion.FeasibilityChecker.PortCharge;
 import com.smart.evcharging.backend.service.suggestion.FeasibilityChecker.Soc;
 import com.smart.evcharging.backend.service.suggestion.StationRanker.*;
 import java.math.RoundingMode;
@@ -243,12 +244,23 @@ public class StationSuggestionServiceImpl implements StationSuggestionService {
             result.feasible++;
             Double driving = direct ? null : legs.inbound().minutes() + (nearby ? 0 : legs.outbound().minutes());
             boolean rankable = false;
+            List<PortCharge> options = new ArrayList<>();
             for (Port port : c.ports()) {
                 Charging charge = FeasibilityChecker.charge(trip, e, port, soc);
-                Double totalTime = charge.minutes();
-                if (!direct && totalTime != null) totalTime += driving;
                 if (charge.minutes() == null) result.missingTime++;
                 if (charge.cost() == null) result.missingCost++;
+                options.add(new PortCharge(port, charge));
+            }
+            // Single-stop WSM compares stations, each represented by one reference port.
+            if (!nearby && !direct) {
+                options = options.stream().filter(option -> option.charge().effectivePower() != null)
+                        .min(PortCharge.PLANNING_ORDER).stream().toList();
+            }
+            for (PortCharge choice : options) {
+                Port port = choice.port();
+                Charging charge = choice.charge();
+                Double totalTime = charge.minutes();
+                if (!direct && totalTime != null) totalTime += driving;
                 Criteria raw = new Criteria(direct ? c.toDestination() : inbound + (nearby ? 0 : outbound), totalTime,
                         charge.cost() == null ? null : charge.cost().doubleValue());
                 var item = new Result(c, port, soc, charge, inbound, outbound, driving, totalTime, direct);
