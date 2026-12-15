@@ -19,14 +19,12 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.context.MessageSource;
-import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.mail.javamail.MimeMessageHelper;
+import com.smart.evcharging.backend.service.email.EmailDeliveryService;
+import com.smart.evcharging.backend.service.email.EmailMessage;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
-import org.springframework.util.StringUtils;
 import org.springframework.web.util.HtmlUtils;
 
 @Slf4j
@@ -37,19 +35,16 @@ public class VipPaymentConfirmation {
             .withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
 
     private final PaymentOrderRepository orders;
-    private final JavaMailSender mail;
+    private final EmailDeliveryService mail;
     private final Executor executor;
-    private final String from;
     private final MessageSource messages;
     private final String template;
 
-    public VipPaymentConfirmation(PaymentOrderRepository orders, JavaMailSender mail,
-            @Qualifier("applicationTaskExecutor") Executor executor, MessageSource messages,
-            @Value("${spring.mail.username:}") String from) throws IOException {
+    public VipPaymentConfirmation(PaymentOrderRepository orders, EmailDeliveryService mail,
+            @Qualifier("applicationTaskExecutor") Executor executor, MessageSource messages) throws IOException {
         this.orders = orders;
         this.mail = mail;
         this.executor = executor;
-        this.from = from;
         this.messages = messages;
         this.template = new ClassPathResource("text/vip-payment-confirmation.html")
                 .getContentAsString(StandardCharsets.UTF_8);
@@ -76,13 +71,8 @@ public class VipPaymentConfirmation {
                 return SKIPPED;
             }
             var details = confirmation.get();
-            var message = mail.createMimeMessage();
-            var helper = new MimeMessageHelper(message, StandardCharsets.UTF_8.name());
-            if (StringUtils.hasText(from)) helper.setFrom(from);
-            helper.setTo(details.email());
-            helper.setSubject(messages.getMessage("payment.vip-confirmation.subject", null, Locale.forLanguageTag("vi-VN")));
-            helper.setText(render(details), true);
-            mail.send(message);
+            String subject = messages.getMessage("payment.vip-confirmation.subject", null, Locale.forLanguageTag("vi-VN"));
+            mail.send(new EmailMessage(details.email(), subject, render(details), EmailMessage.Format.HTML));
             log.info("VIP confirmation sent paymentId={}", paymentId);
             return SENT;
         } catch (Exception ex) {

@@ -31,6 +31,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+@org.springframework.test.context.TestPropertySource(properties = {
+        "app.mail.provider=smtp", "spring.mail.username=sender@example.test", "spring.mail.password=fixture"
+})
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @EnabledIfEnvironmentVariable(named = "AUTH_INTEGRATION_TEST", matches = "true")
 class AuthIntegrationTests {
@@ -945,6 +948,38 @@ class AuthIntegrationTests {
         jdbc.sql("update users set role='operator' where id=?").param(session.user().id()).update();
         assertEquals(401, get("/api/auth/me", token));
         assertBusinessCode("error.invalid-session", () -> auth.refresh(new Refresh(session.refreshToken(), "mobile")));
+    }
+
+    @Test
+    void failedResendPreservesPreviousOtpAndForgotHidesDeliveryFailure() throws Exception {
+        String email = UUID.randomUUID() + "@example.test";
+        auth.register(new Registration("Fixture Driver", email, "fixture-password-one"));
+        String previous = capturedCode();
+        jdbc.sql("""
+                update otp_verifications set created_at=now()-interval '2 minutes'
+                where user_id=(select id from users where email=?)
+                """).param(email).update();
+        doThrow(new MailSendException("fixture")).when(mail).send(any(SimpleMailMessage.class));
+        assertThrows(AuthDeliveryException.class, () -> auth.resend(email));
+        auth.verify(new Verification(email, previous));
+        String body = "{\"email\":\"" + email + "\"}";
+        assertEquals(202, request("/api/auth/forgot-password", "POST", body, null));
+        assertFalse(jdbc.sql("""
+                select exists(select 1 from otp_verifications where purpose='reset_password'
+                  and user_id=(select id from users where email=?))
+                """).param(email).query(Boolean.class).single());
+        verify(mail, times(3)).send(any(SimpleMailMessage.class));
+    }
+
+    @Test
+    void failedInvitationRollsBackAndCanBeRepeated() {
+        String email = UUID.randomUUID() + "@example.test";
+        var invite = new Invitation("Fixture Operator", email);
+        doThrow(new MailSendException("fixture")).doNothing().when(mail).send(any(SimpleMailMessage.class));
+        assertThrows(AuthDeliveryException.class, () -> auth.invite(invite));
+        assertFalse(jdbc.sql("select exists(select 1 from users where email=?)").param(email).query(Boolean.class).single());
+        auth.invite(invite);
+        verify(mail, times(2)).send(any(SimpleMailMessage.class));
     }
 
     @Test

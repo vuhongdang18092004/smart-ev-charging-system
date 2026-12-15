@@ -52,6 +52,14 @@ dotenv:
   filename: .env
 
 app:
+  mail:
+    provider: ${MAIL_PROVIDER:smtp}
+    gmail:
+      client-id: ${GMAIL_CLIENT_ID:}
+      client-secret: ${GMAIL_CLIENT_SECRET:}
+      refresh-token: ${GMAIL_REFRESH_TOKEN:}
+      sender-email: ${GMAIL_SENDER_EMAIL:}
+      sender-name: ${GMAIL_SENDER_NAME:ChargeOps}
   cloudinary-url: ${CLOUDINARY_URL:}
   auth:
     enabled: ${AUTH_ENABLED:false}

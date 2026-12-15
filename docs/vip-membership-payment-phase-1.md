@@ -160,7 +160,7 @@ Ví dụ hết quota:
 
 ## Email xác nhận thanh toán VIP
 
-Webhook và API đối soát đi qua cùng bước fulfillment. Khi ghi trạng thái `PAID`, cấp 30 lượt VIP và ghi `fulfilled_at`, service phát sự kiện nội bộ chỉ chứa UUID của đơn. Listener `AFTER_COMMIT` giao việc gửi thư cho `applicationTaskExecutor` của Spring Boot. Worker đọc đơn đã commit và email đã xác thực của DRIVER sở hữu đơn từ PostgreSQL rồi dùng `JavaMailSender` và cấu hình SMTP hiện có. SMTP chạy ngoài transaction và HTTP response không chờ SMTP.
+Webhook và API đối soát đi qua cùng bước fulfillment. Khi ghi trạng thái `PAID`, cấp 30 lượt VIP và ghi `fulfilled_at`, service phát sự kiện nội bộ chỉ chứa UUID của đơn. Listener `AFTER_COMMIT` giao việc gửi thư cho `applicationTaskExecutor` của Spring Boot. Worker đọc đơn đã commit và email đã xác thực của DRIVER sở hữu đơn từ PostgreSQL rồi gửi HTML qua `EmailDeliveryService` với [SMTP hoặc Gmail API](authentication.md). Email được gửi ngoài transaction và HTTP response không chờ gửi thư.
 
 - Mẫu HTML tiếng Việt dùng CSS inline, bố cục bảng và nhận diện ChargeOps. Biến động được escape HTML. Tiền VNĐ là giá snapshot trên đơn, thời gian dùng múi giờ `Asia/Ho_Chi_Minh`. [Mẫu email](/D:/smart-ev-charging-system/backend/src/main/resources/text/vip-payment-confirmation.html)
 - Khóa hàng và `fulfilled_at` ngăn webhook lặp hoặc đồng thời phát thêm sự kiện. Các đơn chưa hoàn thành, giao dịch sai chữ ký, giao dịch cần đối soát và transaction rollback không kích hoạt gửi thư.
@@ -183,7 +183,7 @@ Webhook và API đối soát đi qua cùng bước fulfillment. Khi ghi trạng 
 
 - API thanh toán thêm `bank_bin`, `account_number`, `account_name` từ phản hồi tạo link của PayOS Java SDK 2.0.1. QR, checkout URL, ID link, số tiền và nội dung chuyển khoản giữ nguyên.
 - `GET /api/admin/payments` giữ `user_id` và `payment`, thêm `driver_name`, `driver_email`, `confirmation_email_status`, `confirmation_email_sent_at`. Truy vấn trang dùng LEFT JOIN và một truy vấn đếm riêng. Thông tin nhận diện của tài khoản đã xóa trả null. Chỉ ADMIN truy cập endpoint.
-- Cấp VIP ghi `PENDING` trong cùng transaction. Sau commit, tác vụ email ghi `SENT`, `FAILED` hoặc `SKIPPED` trong transaction độc lập. `SENT` xác nhận thao tác SMTP hoàn tất. Webhook trùng vẫn được chặn ở bước cấp quyền dưới khóa của đơn. Nếu tiến trình dừng sau commit hoặc không ghi được kết quả cuối, đơn có thể còn `PENDING`. Giai đoạn này chưa có retry hay gửi lại.
+- Cấp VIP ghi `PENDING` trong cùng transaction. Sau commit, tác vụ email ghi `SENT`, `FAILED` hoặc `SKIPPED` trong transaction độc lập. `SENT` xác nhận provider chấp nhận yêu cầu gửi, chưa xác nhận thư tới hộp thư. Webhook trùng vẫn được chặn ở bước cấp quyền dưới khóa của đơn. Nếu tiến trình dừng sau commit hoặc không ghi được kết quả cuối, đơn có thể còn `PENDING`. Giai đoạn này chưa có retry hay gửi lại.
 - Flyway chạy thông qua Spring Boot trên PostgreSQL 18.4 tạm. Migrate đến V19, thêm đơn mẫu có dữ liệu, rồi migrate V20. Hash toàn bộ cột cũ của đơn mẫu khớp trước và sau, năm cột mới của đơn mẫu đều null. V19 và V20 đều có trạng thái thành công trong Flyway history.
 - `mvnw.cmd -B verify` đạt 52 test trên database sạch, gồm phân quyền và JSON thực tế của API ADMIN, thông tin Driver và tài khoản đã xóa, thông tin ngân hàng, đơn cũ, SMTP thành công/thất bại, đối soát và chống cấp VIP/gửi email trùng. Sử dụng PayOS và SMTP giả lập.
 - Database chính chưa được nâng cấp trong phiên kiểm thử. Khi triển khai, dùng quy trình sao lưu hiện có và khởi động Backend với Flyway bật để áp dụng V20 trước khi phục vụ API mới.

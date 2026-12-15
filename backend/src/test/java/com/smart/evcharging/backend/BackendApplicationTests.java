@@ -7,6 +7,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
+@org.springframework.test.context.TestPropertySource(properties = {
+        "app.mail.provider=smtp", "spring.mail.username=sender@example.test", "spring.mail.password=fixture"
+})
 @SpringBootTest
 class BackendApplicationTests {
     @Autowired RequestMappingHandlerMapping mappings;

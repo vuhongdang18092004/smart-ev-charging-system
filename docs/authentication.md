@@ -18,7 +18,30 @@ Schema-only dump của `public` trên database phát triển được đối chi
 
 ## Backend
 
-Dùng cấu hình mẫu trong `backend/.env.example`. Tạo hai secret Base64 ngẫu nhiên độc lập, mỗi secret tối thiểu 32 byte. SMTP mặc định dùng Gmail, cổng 587, yêu cầu STARTTLS. Test tích hợp dùng JavaMailSender giả lập. Kiểm tra việc gửi thật với địa chỉ thử thuộc quyền quản lý riêng khi triển khai.
+Dùng cấu hình mẫu trong `backend/.env.example`. Tạo hai secret Base64 ngẫu nhiên độc lập, mỗi secret tối thiểu 32 byte. Chọn cách gửi email theo môi trường như dưới đây.
+
+### Email xác thực và xác nhận VIP
+
+`EmailDeliveryService` chọn đúng một provider khi khởi động. OTP dạng text được gửi trong transaction đăng ký, gửi lại, khôi phục hoặc mời Operator. Lỗi gửi làm rollback thay đổi OTP và tài khoản mới. Quên mật khẩu vẫn trả 202 để bảo vệ thông tin tài khoản. VIP gửi HTML sau commit, lỗi thư không thu hồi quyền lợi đã cấp.
+
+- Local qua Docker Compose nạp `backend/.env` bằng `env_file`. Nếu chạy Java trực tiếp, cấp biến qua shell hoặc IDE. Spring không tự nạp file này.
+- `MAIL_PROVIDER=smtp` là mặc định. Gmail dùng `MAIL_USERNAME` (địa chỉ người gửi), `MAIL_APP_PASSWORD` (mật khẩu ứng dụng), cổng 587 và STARTTLS. Không cần OAuth.
+- Với Gmail API, đặt `MAIL_PROVIDER=gmail-api` và cấp `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`, `GMAIL_SENDER_EMAIL`, `GMAIL_SENDER_NAME` (mặc định ChargeOps). Trên Railway khai báo tại Variables của Backend đúng environment rồi redeploy khi được phép. Không cần SMTP hoặc thay đổi cấu hình DB/JWT.
+- Bật Gmail API và cấp scope `https://www.googleapis.com/auth/gmail.send`. Đặt sender đúng tài khoản đã cấp quyền. Scope chỉ gửi không cho phép đọc hồ sơ để đối chiếu tự động. Kiểm tra From trong thư thử. Không đưa bí mật vào Git, log, Mobile hay Frontend.
+- OAuth POST đến `https://oauth2.googleapis.com/token`. Mỗi process giữ access token trong RAM, refresh tuần tự khi cần trước hạn 60 giây. Gmail nhận MIME UTF-8 Base64URL qua HTTPS. Timeout kết nối 2 giây, mỗi HTTP request tối đa 3 giây kể cả đọc body. Chỉ HTTP 401 từ send mới cho phép refresh và gửi lại một lần. Không fallback SMTP. HTTP 200 có ID cho biết Gmail đã nhận yêu cầu, chưa chứng minh thư đến inbox.
+- OAuth External ở Testing với scope gửi Gmail có refresh token 7 ngày. Refresh access token không gia hạn refresh token. Khi thấy `INVALID_GRANT`, kiểm tra hết hạn, thu hồi hoặc sai client, cấp quyền lại để lấy refresh token mới. Với `INVALID_CLIENT`, kiểm tra cặp client ID/secret. Hai lỗi này dừng refresh đến khi cập nhật cấu hình và khởi động lại. `QUOTA` cần kiểm tra giới hạn tài khoản. `DELIVERY_UNKNOWN` cần kiểm tra thư đã gửi trước khi yêu cầu lại. Không bật HTTP wire logging.
+
+### Kiểm thử thủ công email
+
+Dùng môi trường thử nghiệm và địa chỉ thuộc quyền kiểm soát. Thử cả hai provider, khởi động lại sau khi đổi cấu hình. Không dùng giao dịch thật.
+
+1. Đăng ký email Driver mới, chờ 202, kiểm tra From và OTP, xác minh bằng mã hiện tại.
+2. Với Driver chưa xác minh, yêu cầu gửi lại trước và sau cooldown 60 giây. Chỉ lần đủ hạn gửi thư mới, mã cũ không còn hiệu lực.
+3. Yêu cầu quên mật khẩu, nhận OTP reset và đặt lại mật khẩu. Kiểm tra phiên cũ bị thu hồi. HTTP 202 riêng lẻ không xác nhận thư đã gửi.
+4. ADMIN mời Operator thử, dùng OTP reset để đặt mật khẩu lần đầu và đăng nhập Web.
+5. Mô phỏng PayOS thành công trong môi trường test. Kiểm tra HTML tiếng Việt, giá, trạng thái SENT và không gửi lặp khi phát lại webhook. Khi mô phỏng lỗi provider, kiểm tra FAILED và quyền VIP vẫn còn.
+
+Test tự động dùng HTTP client giả lập và JavaMailSender mock. Dùng PostgreSQL tạm khi bật cả `AUTH_INTEGRATION_TEST=true` và `VIP_INTEGRATION_TEST=true`.
 
 Nếu cấu hình email và mật khẩu bootstrap, backend chỉ khởi tạo ADMIN khi chưa có bản ghi ADMIN. Tài khoản ADMIN đã có được giữ nguyên. Người dùng mới hoặc tài khoản cũ chưa xác thực phải hoàn thành OTP lần đầu. Hai OPERATOR cũ vẫn dùng mật khẩu đang có, có thể yêu cầu mã qua `resend-otp`. Quản trị viên mời OPERATOR mới qua endpoint riêng; người được mời dùng OTP gửi qua email và `reset-password` để đặt mật khẩu lần đầu. Không gửi OTP ở mỗi lần đăng nhập.
 

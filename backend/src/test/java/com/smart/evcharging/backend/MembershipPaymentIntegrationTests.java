@@ -35,6 +35,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import vn.payos.model.v2.paymentRequests.*;
 import vn.payos.model.webhooks.WebhookData;
 
+@org.springframework.test.context.TestPropertySource(properties = {
+        "app.mail.provider=smtp", "spring.mail.username=sender@example.test", "spring.mail.password=fixture"
+})
 @SpringBootTest
 @EnabledIfEnvironmentVariable(named = "VIP_INTEGRATION_TEST", matches = "true")
 class MembershipPaymentIntegrationTests {

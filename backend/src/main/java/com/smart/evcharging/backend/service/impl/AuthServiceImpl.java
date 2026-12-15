@@ -20,9 +20,9 @@ import javax.crypto.Mac;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.MessageSource;
 import org.springframework.http.HttpStatus;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.core.env.Environment;
+import com.smart.evcharging.backend.service.email.EmailDeliveryService;
+import com.smart.evcharging.backend.service.email.EmailMessage;
+import com.smart.evcharging.backend.service.email.EmailDeliveryException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,15 +39,14 @@ public class AuthServiceImpl implements AuthService {
     private final MembershipService memberships;
     private final AuthProperties settings;
     private final AuthTokenCodec codec;
-    private final JavaMailSender mail;
+    private final EmailDeliveryService mail;
     private final MessageSource messages;
-    private final String from;
     private final SecureRandom random = new SecureRandom();
     private final BCryptPasswordEncoder passwords = new BCryptPasswordEncoder();
     private final String dummyHash = passwords.encode(UUID.randomUUID().toString());
 
     public AuthServiceImpl(UserAccountRepository users, AuthSessionRepository sessions, AuthProperties settings,
-            AuthTokenCodec codec, JavaMailSender mail, MessageSource messages, Environment environment,
+            AuthTokenCodec codec, EmailDeliveryService mail, MessageSource messages,
             OperatorProfileRepository profiles, MembershipService memberships) {
         this.users = users;
         this.sessions = sessions;
@@ -57,7 +56,6 @@ public class AuthServiceImpl implements AuthService {
         this.codec = codec;
         this.mail = mail;
         this.messages = messages;
-        this.from = environment.getProperty("spring.mail.username", "");
     }
 
     @Override
@@ -214,15 +212,11 @@ public class AuthServiceImpl implements AuthService {
         }
         String otp = String.format(Locale.ROOT, "%06d", random.nextInt(1_000_000));
         sessions.putOtp(user.getId(), purpose, otpHash(user, purpose, otp), now.plus(settings.otpTtl()), now);
-        SimpleMailMessage email = new SimpleMailMessage();
-        if (!from.isBlank()) email.setFrom(from);
-        email.setTo(user.getEmail());
-        email.setSubject(messages.getMessage("mail.auth." + purpose + ".subject", null, Locale.ENGLISH));
-        email.setText(messages.getMessage("mail.auth.otp.body", new Object[]{otp, settings.otpTtl().toSeconds()}, Locale.ENGLISH));
+        String subject = messages.getMessage("mail.auth." + purpose + ".subject", null, Locale.ENGLISH);
+        String body = messages.getMessage("mail.auth.otp.body", new Object[]{otp, settings.otpTtl().toSeconds()}, Locale.ENGLISH);
         try {
-            mail.send(email);
-        } catch (org.springframework.mail.MailException exception) {
-            // Transport exceptions may contain the recipient and message content.
+            mail.send(new EmailMessage(user.getEmail(), subject, body, EmailMessage.Format.TEXT));
+        } catch (EmailDeliveryException ignored) {
             throw new com.smart.evcharging.backend.common.exception.AuthDeliveryException();
         }
     }
