@@ -35,7 +35,7 @@ function Favorites({ userId }: { userId: string }) {
     void client.invalidateQueries({queryKey:['favorites',userId]});
   }});
   return (
-    <DriverScreen title="Trạm sạc yêu thích" description="Danh sách đồng bộ theo tài khoản." insetTop={false}>
+    <DriverScreen description="Danh sách đồng bộ theo tài khoản." insetTop={false}>
       {!!legacy.data?.length && <BaseButton secondary label="Nhập danh sách cũ từ thiết bị"
         disabled={restoreLegacy.isPending} onPress={()=>restoreLegacy.mutate()} />}
       {restoreLegacy.isError && <ThemedText accessibilityRole="alert">Chưa nhập được toàn bộ danh sách cũ. Bạn có thể thử lại.</ThemedText>}

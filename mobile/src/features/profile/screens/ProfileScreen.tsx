@@ -21,7 +21,7 @@ export function ProfileScreen() {
   const { busy, error, submit } = useAuthForm();
   if (state.status !== 'authenticated') return null;
   return (
-    <DriverScreen title="Tài khoản của tôi" description="Quản lý xe, tiện ích và giao diện ứng dụng">
+    <DriverScreen fixedHeader tabScreen title="Tài khoản của tôi" description="Quản lý xe, tiện ích và giao diện ứng dụng">
       <DriverCard tone="success">
         <View style={styles.identity}>
           <View style={[styles.avatar, { backgroundColor: colors.tint }]}>

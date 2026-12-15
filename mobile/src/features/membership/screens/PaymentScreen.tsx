@@ -20,7 +20,7 @@ export function PaymentScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const parsed = z.uuid().safeParse(id);
   return parsed.success ? <PaymentOrder key={parsed.data} id={parsed.data} />
-    : <DriverScreen title="Thanh toán VIP" insetTop={false}><ThemedText>Đơn thanh toán không hợp lệ.</ThemedText></DriverScreen>;
+    : <DriverScreen insetTop={false}><ThemedText>Đơn thanh toán không hợp lệ.</ThemedText></DriverScreen>;
 }
 
 function PaymentOrder({ id }: { id: string }) {
@@ -86,7 +86,7 @@ function PaymentOrder({ id }: { id: string }) {
   if (success && order) return <PaymentSuccess order={order} />;
   const url = checkoutLink(order?.checkout_url);
 
-  return <DriverScreen title="Thanh toán VIP" insetTop={false}>
+  return <DriverScreen insetTop={false}>
     {!order ? <DriverResults status={query.isError ? 'error' : 'loading'} retry={() => void check()} /> : <DriverCard>
       <ThemedText type="subtitle">{formatVnd(order.amount_vnd)}</ThemedText>
       <ThemedText type="defaultSemiBold">{order.status === 'PAID' ? 'Đã thanh toán, đang xác nhận quyền VIP' : statuses[order.status]}</ThemedText>

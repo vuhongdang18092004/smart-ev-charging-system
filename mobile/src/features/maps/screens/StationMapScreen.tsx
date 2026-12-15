@@ -39,7 +39,7 @@ function StationMap({ preset, keyword, manual }: { preset?: SearchPreset; keywor
   const selected = stations.find((station) => station.id === selectedId) ?? stations.find(hasStationCoordinates);
 
   return (
-    <DriverScreen title="Bản đồ trạm sạc" insetTop={false}>
+    <DriverScreen insetTop={false}>
       <BaseButton label="Dạng danh sách" icon="list-outline" secondary onPress={() => router.dismissTo({ pathname: '/stations', params: { q: keyword, preset: preset?.id } })} />
       {resource.status !== 'ready' ? <DriverResults status={resource.status} retry={retry} /> : <>
         <ThemedText type="defaultSemiBold">

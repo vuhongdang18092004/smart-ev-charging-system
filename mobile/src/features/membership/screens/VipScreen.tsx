@@ -39,7 +39,7 @@ export function VipScreen() {
     finally { active.current = false; setBusy(false); }
   }
 
-  return <DriverScreen title="ChargeOps VIP" insetTop={false}>
+  return <DriverScreen insetTop={false}>
     {!member.data || !plan.data ? <DriverResults status={member.isError || plan.isError ? 'error' : 'loading'}
       retry={() => { void member.refetch(); void plan.refetch(); }} /> : <DriverCard>
       <ThemedText type="subtitle">{formatVnd(plan.data.price_vnd)}</ThemedText>

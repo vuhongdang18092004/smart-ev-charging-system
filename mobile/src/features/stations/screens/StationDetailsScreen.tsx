@@ -28,7 +28,7 @@ export function StationDetailsScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { state } = useAuth();
   if (typeof id !== 'string' || !stationIdPattern.test(id)) {
-    return <DriverScreen insetTop={false} title={DRIVER_COPY.stationDetail}><ThemedText>{DRIVER_COPY.invalidLink}</ThemedText></DriverScreen>;
+    return <DriverScreen insetTop={false}><ThemedText>{DRIVER_COPY.invalidLink}</ThemedText></DriverScreen>;
   }
   return state.status === 'authenticated' ? <StationDetails id={id} userId={state.user.id} /> : null;
 }
@@ -43,7 +43,7 @@ function StationDetails({ id, userId }: { id: string; userId: string }) {
   const load = useCallback((signal: AbortSignal) => stationService.detail(id, signal), [id]);
   const { resource, retry } = useApiResource(['station', id], load);
   if (resource.status !== 'ready') {
-    return <DriverScreen insetTop={false} title={DRIVER_COPY.stationDetail}><DriverResults status={resource.status} retry={retry} /></DriverScreen>;
+    return <DriverScreen insetTop={false}><DriverResults status={resource.status} retry={retry} /></DriverScreen>;
   }
   const { station, connectors } = resource.data;
   const images = [...station.images].sort((a, b) => Number(b.is_primary) - Number(a.is_primary) || a.sort_order - b.sort_order);

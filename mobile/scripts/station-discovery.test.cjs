@@ -11,7 +11,7 @@ function load(relative, mocks = {}) {
   const source = new Module(filename, module);
   source.require = (id) => mocks[id] ?? require(id);
   source._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS },
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
   }).outputText, filename);
   return source.exports;
 }
@@ -35,6 +35,114 @@ const viewport = { latitude: 21, longitude: 106, latitudeDelta: 0.1, longitudeDe
 const inside = { id: 'inside', lat: 21, lng: 106 };
 const buffered = { id: 'buffered', lat: 21.07, lng: 106 };
 const next = { ...viewport, latitude: 21.17 };
+
+function discovery({ locating = false, theme = 'light' } = {}) {
+  const h = setup();
+  const pushes = [], state = [];
+  let index, locations = 0;
+  const colors = { light: { surface: '#fff', tint: '#060' }, dark: { surface: '#111', tint: '#afa' } };
+  const { StationDiscoveryScreen } = load('maps/screens/StationDiscoveryScreen.tsx', {
+    react: {
+      useEffect: () => {}, useRef: current => ({ current }),
+      useState(initial) {
+        const i = index++;
+        if (!(i in state)) state[i] = initial;
+        return [state[i], value => { state[i] = value; }];
+      },
+    },
+    'react-native': { View: 'View', Pressable: 'Pressable', ActivityIndicator: 'Spinner',
+      TextInput: 'Input', StyleSheet: { create: styles => styles } },
+    'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
+    'expo-router': { useRouter: () => ({ push: route => pushes.push(route) }) },
+    '@tanstack/react-query': { useQueryClient: () => h.cache },
+    '@expo/vector-icons/Ionicons': 'Icon',
+    '@/constants/theme': { Colors: colors },
+    '@/hooks/use-color-scheme': { useColorScheme: () => theme },
+    '@/components/themed-text': { ThemedText: 'Text' },
+    '@/src/constants/theme': load('../constants/theme.ts'),
+    '@/src/features/trips/services/tripGeocoding': {},
+    '../components/DiscoverySheet': { DiscoverySheet: 'Sheet', DiscoveryChip: 'Chip' },
+    '../components/StationMapCanvas': 'Map',
+    '../hooks/useCurrentPosition': { useCurrentPosition: () => ({
+      locating, location: [106,21], locate: async () => { locations++; return [107,22]; },
+    }) },
+    '../hooks/useViewportStations': { ...h, useViewportStations: () => ({ stations: [inside] }) },
+  });
+  function render() {
+    index = 0;
+    const [map, , overlay, sheet] = StationDiscoveryScreen().props.children;
+    const [controls, preview] = overlay.props.children;
+    const [gps, list] = controls.props.children;
+    return { map, overlay, controls, gps, list, preview, sheet };
+  }
+  return { render, pushes, locations: () => locations, h, colors: colors[theme] };
+}
+
+for (const theme of ['light','dark']) {
+  test('discovery shows two matching right-aligned icon controls in ' + theme, () => {
+    const {render, colors} = discovery({theme});
+    const {map, overlay, controls, gps, list} = render();
+    assert.equal(map.type, 'Map');
+    assert.equal(overlay.props.pointerEvents, 'box-none');
+    assert.ok(!overlay.props.edges.includes('bottom'));
+    assert.equal(overlay.props.style.right, 16);
+    assert.equal(controls.props.pointerEvents, 'box-none');
+    assert.equal(controls.props.style.alignSelf, 'flex-end');
+    assert.equal(controls.props.style.flexDirection ?? 'column', 'column');
+    assert.equal(controls.props.style.gap, 8);
+    assert.equal(controls.props.children.length, 2);
+    assert.deepEqual(gps.props.style,list.props.style);
+    for (const [button, label, icon] of [[gps,'Vị trí của tôi','locate-outline'],[list,'Danh sách trạm sạc','list-outline']]) {
+      assert.equal(button.type, 'Pressable');
+      assert.equal(button.props.accessibilityRole, 'button');
+      assert.equal(button.props.accessibilityLabel, label);
+      const style = Object.assign({}, ...button.props.style);
+      assert.deepEqual([style.width, style.height, style.borderRadius, style.backgroundColor], [48,48,16,colors.surface]);
+      assert.equal(button.props.children.type, 'Icon');
+      assert.deepEqual(button.props.children.props, {name:icon, size:24, color:colors.tint});
+    }
+  });
+}
+
+test('GPS focuses the returned location and clears selection without opening the list', async () => {
+  const {render,pushes,locations} = discovery();
+  render().map.props.onSelect(inside.id);
+  const selected = render();
+  assert.ok(selected.preview);
+  selected.gps.props.onPress();
+  await Promise.resolve();
+  assert.equal(locations(),1);
+  assert.deepEqual(pushes,[]);
+  const focused = render();
+  assert.equal(focused.map.props.selectedId,undefined);
+  assert.deepEqual(focused.map.props.cameraTarget,{latitude:22,longitude:107,latitudeDelta:.08,longitudeDelta:.08});
+});
+
+test('list stays usable during GPS lookup and passes the current viewport and filters', () => {
+  const {render,pushes,locations,h} = discovery({locating:true});
+  const filters = {...h.defaultFilters,open:true};
+  const chips = render().sheet.props.children.flatMap(group => group.props.children);
+  const open = chips.flatMap(row => row.props.children).find(item => item.props?.label === 'Đang hoạt động');
+  open.props.onPress();
+  render().sheet.props.apply();
+  render().map.props.onRegionComplete(viewport);
+  render().map.props.onSelect(inside.id);
+  const {gps,list,preview} = render();
+  assert.ok(preview);
+  assert.equal(gps.props.disabled,true);
+  assert.equal(gps.props.children.type,'Spinner');
+  assert.ok(!list.props.disabled);
+  assert.equal(pushes.length,0);
+  list.props.onPress();
+  assert.equal(locations(),0);
+  assert.equal(pushes.length,1);
+  assert.equal(pushes[0].pathname,'/station-list');
+  assert.equal(pushes[0].params.location,'106,21');
+  const scope = JSON.parse(pushes[0].params.scope);
+  assert.deepEqual(scope.region,viewport);
+  assert.deepEqual(scope.filters,filters);
+  assert.ok(h.covers(scope.coverage,viewport));
+});
 
 test('VietMap uses longitude first and the list clips to the actual visible bounds', () => {
   const { cameraBounds, viewportRegion, sameRegion } = load('maps/utils/mapRegion.ts');

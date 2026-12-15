@@ -49,6 +49,8 @@ function DriverHome({ driverId, name }: { driverId: string; name: string }) {
 
   return (
     <DriverScreen
+      fixedHeader
+      tabScreen
       title={AUTH_COPY.greeting(name)}
       description="Tìm kiếm & gợi ý trạm sạc thông minh"
       headerRight={<QuickThemeToggle />}

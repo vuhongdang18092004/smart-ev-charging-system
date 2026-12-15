@@ -47,7 +47,8 @@ function StationSearch({ initialKeyword, preset }: { initialKeyword: string; pre
   }
 
   return (
-    <DriverScreen title={DRIVER_COPY.stations} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={retry} />}>
+    <DriverScreen fixedHeader tabScreen title={DRIVER_COPY.stations}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={retry} />}>
       <BaseInput label={DRIVER_COPY.stationSearch} placeholder={DRIVER_COPY.stationSearch} hideLabel
         icon="search-outline" value={draft} onChangeText={setDraft} maxLength={200}
         returnKeyType="search" onSubmitEditing={search} />

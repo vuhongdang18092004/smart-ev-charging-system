@@ -8,7 +8,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { ThemedText } from '@/components/themed-text';
-import { BaseButton } from '@/src/components/base/BaseButton';
 import { radius, shadow, sizing, spacing } from '@/src/constants/theme';
 import { resolveTripPoint } from '@/src/features/trips/services/tripGeocoding';
 import { DiscoveryChip, DiscoverySheet } from '../components/DiscoverySheet';
@@ -119,29 +118,34 @@ export function StationDiscoveryScreen() {
           </Pressable>}
         </View>}
     </SafeAreaView>
-    <SafeAreaView edges={['bottom']} style={styles.bottom} pointerEvents="box-none">
-      <Pressable style={[styles.floating, styles.locate, { backgroundColor: colors.surface }]}
-        accessibilityRole="button" accessibilityLabel="Vị trí của tôi" disabled={gps.locating} onPress={() => {
-          const request = ++focusRequest.current;
-          setSearchError('');
-          void gps.locate().then((point) => {
-            if (point && request === focusRequest.current) focus(point[1], point[0]);
-          });
-        }}>
-        {gps.locating ? <ActivityIndicator color={colors.tint} /> : <Ionicons name="locate-outline" color={colors.tint} size={24} />}
-      </Pressable>
+    <SafeAreaView edges={['left', 'right']} style={styles.bottom} pointerEvents="box-none">
+      <View style={styles.mapControls} pointerEvents="box-none">
+        <Pressable style={[styles.floating, { backgroundColor: colors.surface }]}
+          accessibilityRole="button" accessibilityLabel="Vị trí của tôi" disabled={gps.locating} onPress={() => {
+            const request = ++focusRequest.current;
+            setSearchError('');
+            void gps.locate().then((point) => {
+              if (point && request === focusRequest.current) focus(point[1], point[0]);
+            });
+          }}>
+          {gps.locating ? <ActivityIndicator color={colors.tint} /> : <Ionicons name="locate-outline" color={colors.tint} size={24} />}
+        </Pressable>
+        <Pressable style={[styles.floating, { backgroundColor: colors.surface }]}
+          accessibilityRole="button" accessibilityLabel="Danh sách trạm sạc" onPress={() => {
+            const requested = currentCoverage();
+            setCoverage(requested);
+            router.push({ pathname: '/station-list',
+              params: { scope: JSON.stringify({ region, coverage: requested, filters }), location: gps.location?.join(',') } });
+          }}>
+          <Ionicons name="list-outline" color={colors.tint} size={24} />
+        </Pressable>
+      </View>
       {station && <Pressable style={[styles.preview, { backgroundColor: colors.surface }]} accessibilityRole="button"
         onPress={() => router.push({ pathname: '/stations/[id]', params: { id: station.id } })}>
         <View style={styles.noticeText}><ThemedText type="defaultSemiBold">{station.name}</ThemedText>
           <ThemedText numberOfLines={1}>{station.address}</ThemedText></View>
         <Ionicons name="chevron-forward" color={colors.icon} size={20} />
       </Pressable>}
-      <BaseButton label="Danh sách" icon="list-outline" style={styles.listButton} onPress={() => {
-        const requested = currentCoverage();
-        setCoverage(requested);
-        router.push({ pathname: '/station-list',
-          params: { scope: JSON.stringify({ region, coverage: requested, filters }), location: gps.location?.join(',') } });
-      }} />
     </SafeAreaView>
     <DiscoverySheet title="Bộ lọc" tall visible={sheet} close={() => setSheet(false)}
       reset={() => setDraft(defaultFilters)} apply={() => { setCoverage(currentCoverage(draft)); setFilters(draft); setSheet(false); }}>
@@ -175,9 +179,9 @@ const styles = StyleSheet.create({
   badge: { position: 'absolute', right: -spacing.xs, top: -spacing.xs, borderRadius: radius.pill, paddingHorizontal: spacing.xs },
   notice: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.md, paddingVertical: spacing.sm, gap: spacing.sm, borderRadius: radius.control },
   noticeText: { flex: 1 },
-  bottom: { position: 'absolute', left: spacing.lg, right: spacing.lg, bottom: spacing.md, gap: spacing.sm },
-  locate: { alignSelf: 'flex-end' },
-  listButton: { alignSelf: 'center', borderRadius: radius.pill },
+  // Tabs handle the system inset. Leave the map's logo and attribution row clear.
+  bottom: { position: 'absolute', left: spacing.lg, right: spacing.lg, bottom: sizing.touch, gap: spacing.sm },
+  mapControls: { alignSelf: 'flex-end', gap: spacing.sm },
   preview: { ...shadow, flexDirection: 'row', alignItems: 'center', borderRadius: radius.card, padding: spacing.md },
   group: { gap: spacing.sm }, chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
 });

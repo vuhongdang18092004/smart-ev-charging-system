@@ -13,7 +13,7 @@ export function SavedTripsScreen() {
   const [page,setPage]=useState(0);
   const trips=useQuery({queryKey:['saved-trips',page],queryFn:async({signal})=>
     (await axiosClient.get<ApiSuccess<SavedTrip[]>>('/v1/saved-trips',{signal,params:{page,size:pageSize}})).data.data});
-  return <DriverScreen title="Hành trình đã lưu" insetTop={false}>
+  return <DriverScreen insetTop={false}>
     {trips.isPending && <DriverResults status="loading" retry={() => void trips.refetch()} />}
     {trips.isError && <DriverResults status="error" retry={() => void trips.refetch()} />}
     {trips.data?.length===0 && <DriverEmpty icon="navigate-outline" message="Không có hành trình ở trang này." />}

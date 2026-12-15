@@ -14,7 +14,7 @@ import { newsService } from '../services/newsService';
 export function NewsArticleScreen() {
   const { slug } = useLocalSearchParams<{ slug?: string }>();
   if (typeof slug !== 'string' || !/^[a-z0-9-]{1,280}$/.test(slug)) {
-    return <DriverScreen insetTop={false} title={DRIVER_COPY.article}><ThemedText>{DRIVER_COPY.invalidLink}</ThemedText></DriverScreen>;
+    return <DriverScreen insetTop={false}><ThemedText>{DRIVER_COPY.invalidLink}</ThemedText></DriverScreen>;
   }
   return <NewsArticle slug={slug} />;
 }
@@ -23,7 +23,7 @@ function NewsArticle({ slug }: { slug: string }) {
   const load = useCallback((signal: AbortSignal) => newsService.detail(slug, signal), [slug]);
   const { resource, retry } = useApiResource(['news-article', slug], load);
   if (resource.status !== 'ready') {
-    return <DriverScreen insetTop={false} title={DRIVER_COPY.article}><DriverResults status={resource.status} retry={retry} /></DriverScreen>;
+    return <DriverScreen insetTop={false}><DriverResults status={resource.status} retry={retry} /></DriverScreen>;
   }
   const article = resource.data;
   return (

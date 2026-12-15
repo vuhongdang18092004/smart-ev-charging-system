@@ -27,7 +27,7 @@ export function NewsScreen() {
     setKeyword(draft.trim());
   }
   return (
-    <DriverScreen title="Cẩm nang & Tin tức EV" description="Kinh nghiệm sạc, công nghệ xe điện và hành trình xanh tại Việt Nam">
+    <DriverScreen fixedHeader tabScreen title="Cẩm nang & Tin tức EV" description="Kinh nghiệm sạc, công nghệ xe điện và hành trình xanh tại Việt Nam">
       <BaseInput label="Tìm bài viết" placeholder="Tìm bài viết, mẹo pin, trạm sạc" hideLabel icon="search-outline"
         value={draft} onChangeText={setDraft} returnKeyType="search" onSubmitEditing={search} maxLength={200} />
       <BaseButton label="Tìm bài viết" icon="search-outline" secondary onPress={search} />
