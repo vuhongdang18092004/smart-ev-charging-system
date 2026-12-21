@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -15,27 +15,45 @@ import { MembershipCard } from '@/src/features/membership/components/MembershipC
 import { useAuth } from '@/src/providers/AuthProvider';
 
 export function ProfileScreen() {
+  const { width, fontScale } = useWindowDimensions();
   const router = useRouter();
   const colors = Colors[useColorScheme()];
   const { state, logout } = useAuth();
   const { busy, error, submit } = useAuthForm();
   if (state.status !== 'authenticated') return null;
+  const initial = Array.from(state.user.name.trim())[0]?.toUpperCase();
+  const destinations = [
+    ['Quản lý xe điện', 'car-sport-outline', VEHICLES_ROUTE],
+    ['Hành trình đã lưu', 'trail-sign-outline', '/saved-trips'],
+    ['Trạm sạc yêu thích', 'heart-outline', '/favorites'],
+  ] as const;
   return (
     <DriverScreen fixedHeader tabScreen title="Tài khoản của tôi" description="Quản lý xe, tiện ích và giao diện ứng dụng">
-      <DriverCard tone="success">
-        <View style={styles.identity}>
+      <DriverCard variant="hero" tone="brand">
+        <View style={[styles.identity, (width < 350 || fontScale >= 1.3) && styles.stacked]}>
           <View style={[styles.avatar, { backgroundColor: colors.tint }]}>
             <ThemedText type="subtitle" style={{ color: colors.onTint }}>
-              {state.user.name.slice(0, 1).toUpperCase()}
+              {initial || <Ionicons name="person" size={22} color={colors.onTint} />}
             </ThemedText>
           </View>
           <View style={styles.name}>
-            <ThemedText type="subtitle">{state.user.name}</ThemedText>
-            <ThemedText style={{ color: colors.icon }}>{state.user.email}</ThemedText>
+            <ThemedText type="sectionTitle">{state.user.name}</ThemedText>
+            <ThemedText type="body" style={{ color: colors.textSecondary }}>{state.user.email}</ThemedText>
           </View>
         </View>
       </DriverCard>
 
+      <DriverCard density="compact">
+        <ThemedText type="sectionTitle">Hoạt động của tôi</ThemedText>
+        {destinations.map(([label, icon, route]) => (
+          <Pressable key={route} accessibilityRole="button" accessibilityLabel={label} onPress={() => router.push(route)}
+            style={({ pressed }) => [styles.item, pressed && { backgroundColor: colors.pressedSurface }]}>
+            <Ionicons name={icon} color={colors.primary} size={sizing.icon} />
+            <ThemedText type="bodyStrong" style={{ flex: 1 }}>{label}</ThemedText>
+            <Ionicons name="chevron-forward" color={colors.icon} size={sizing.icon} />
+          </Pressable>
+        ))}
+      </DriverCard>
       <MembershipCard />
 
       <DriverCard>
@@ -46,22 +64,17 @@ export function ProfileScreen() {
         <ThemeSegmentedControl />
       </DriverCard>
 
-      <DriverCard>
-        <ThemedText type="defaultSemiBold">Quản lý và tiện ích</ThemedText>
-        <BaseButton label="Quản lý xe điện" icon="car-sport-outline" secondary onPress={() => router.push(VEHICLES_ROUTE)} />
-        <BaseButton label="Hành trình đã lưu" icon="trail-sign-outline" secondary onPress={() => router.push('/saved-trips')} />
-        <BaseButton label="Trạm sạc yêu thích" icon="heart-outline" secondary onPress={() => router.push('/favorites')} />
-      </DriverCard>
-
       {!!error && <ThemedText accessibilityRole="alert" style={{ color: colors.danger }}>{error}</ThemedText>}
-      <BaseButton disabled={busy} label={busy ? AUTH_COPY.submitting : 'Đăng xuất tài khoản'} destructive icon="log-out-outline"
+      <BaseButton loading={busy} disabled={busy} variant="destructiveSoft" label={busy ? AUTH_COPY.submitting : 'Đăng xuất tài khoản'} icon="log-out-outline"
         onPress={() => void submit(logout)} />
     </DriverScreen>
   );
 }
 const styles = StyleSheet.create({
   identity: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  avatar: { width: sizing.touch, height: sizing.touch, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
-  name: { flex: 1, gap: 2 },
+  item: { minHeight: sizing.touch, alignItems: 'center', flexDirection: 'row', gap: spacing.md, borderRadius: radius.control },
+  stacked: { flexDirection: 'column', alignItems: 'flex-start' },
+  avatar: { minWidth: sizing.touch, minHeight: sizing.touch, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
+  name: { flexShrink: 1, gap: spacing.xs },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.xs },
 });

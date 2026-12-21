@@ -2,16 +2,18 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useMutation } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
-import { Keyboard, StyleSheet, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, type ScrollViewInstance, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { BaseButton } from '@/src/components/base/BaseButton';
 import { BaseInput } from '@/src/components/base/BaseInput';
 import { ChoiceChip } from '@/src/components/base/ChoiceChip';
-import { DriverCard, DriverScreen } from '@/src/components/layout/DriverScreen';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { IconButton } from '@/src/components/base/IconButton';
+import { DriverCard } from '@/src/components/layout/DriverScreen';
 import { DRIVER_COPY } from '@/src/constants/driverCopy';
-import { radius, spacing, typography } from '@/src/constants/theme';
+import { radius, sizing, spacing, typography } from '@/src/constants/theme';
 import { ApiError } from '@/src/lib/api/apiError';
 import { formatStationPrice } from '@/src/features/stations/utils/stationPrice';
 import { STATION_CHAT_COPY as copy } from '../constants/stationChatCopy';
@@ -34,6 +36,8 @@ export function StationChatScreen() {
   const [question, setQuestion] = useState('');
   const [turns, setTurns] = useState<Turn[]>([]);
   const [error, setError] = useState('');
+  const history = useRef<ScrollViewInstance>(null);
+  const revealLatest = useRef<number | null>(null);
   const submitting = useRef(false);
   const sequence = useRef(0);
   const ask = useMutation({ mutationFn: askStationChat, retry: false });
@@ -46,6 +50,7 @@ export function StationChatScreen() {
     try {
       const result = await ask.mutateAsync({ question: text, context: turns.at(-1)?.result.context });
       const id = ++sequence.current;
+      revealLatest.current = id;
       setTurns((past) => [...past.slice(1 - MAX_TURNS), { id, question: text, result }]);
       setQuestion('');
       Keyboard.dismiss();
@@ -57,77 +62,96 @@ export function StationChatScreen() {
   }
 
   return (
-    <DriverScreen title={copy.title} description={copy.intro}>
-      {turns.length === 0 ? (
-        <DriverCard tone="subtle">
-          <View style={styles.introHeader}>
-            <View style={[styles.aiBadge, { backgroundColor: colors.success }]}>
-              <Ionicons name="sparkles" size={18} color={colors.tint} />
-            </View>
-            <ThemedText type="subtitle">{copy.quickQuestions}</ThemedText>
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.fill, { backgroundColor: colors.background }]}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.frame}>
+        <View style={styles.toolbar}>
+          <View style={[styles.aiBadge, { backgroundColor: colors.secondarySurface }]}>
+            <Ionicons name="sparkles" size={20} color={colors.textPrimary} />
           </View>
-          <View style={styles.chipWrap}>
-            {copy.examples.map((example) => (
-              <ChoiceChip key={example} label={example} selected={question === example}
-                onPress={() => { if (!ask.isPending) setQuestion(example); }} />
-            ))}
+          <View style={styles.fill}>
+            <ThemedText type="cardTitle" accessibilityRole="header">{copy.assistant}</ThemedText>
+            <ThemedText type="caption">{copy.title}</ThemedText>
           </View>
-        </DriverCard>
-      ) : (
-        <BaseButton secondary label={copy.reset} icon="refresh-outline" disabled={ask.isPending}
-          onPress={() => { setTurns([]); setError(''); setQuestion(''); }} />
-      )}
-
-      <DriverCard>
-        <BaseInput label={copy.question} value={question} onChangeText={setQuestion} editable={!ask.isPending}
-          onSubmitEditing={() => void send()} returnKeyType="send" maxLength={MAX_QUESTION_LENGTH} />
-        <View style={styles.actionsRow}>
-          <BaseButton label={ask.isPending ? copy.sending : copy.send} icon="send-outline" style={styles.grow}
-            disabled={ask.isPending || !question.trim()} onPress={() => void send()} />
-          <BaseButton secondary label={copy.openMap} icon="map-outline" onPress={() => router.navigate('/stations')} />
+          <IconButton icon="map-outline" tone="info" accessibilityLabel={copy.openMap} onPress={() => router.navigate('/stations')} />
+          {turns.length > 0 && <IconButton icon="refresh-outline" accessibilityLabel={copy.reset} disabled={ask.isPending}
+            onPress={() => { setTurns([]); setError(''); setQuestion(''); }} />}
         </View>
-        {error !== '' && <ThemedText accessibilityRole="alert" style={{ color: colors.danger }}>{error}</ThemedText>}
-      </DriverCard>
-
-      {turns.slice().reverse().map((turn) => (
-        <View key={turn.id} style={styles.turnGroup}>
-          <View style={[styles.userBubble, { backgroundColor: colors.tint }]}>
-            <ThemedText type="defaultSemiBold" style={{ color: colors.onTint }}>{turn.question}</ThemedText>
-          </View>
-          <DriverCard>
-            <View style={styles.aiHeader}>
-              <Ionicons name="sparkles-outline" size={16} color={colors.tint} />
-              <ThemedText style={[styles.aiLabel, { color: colors.tint }]}>{copy.assistant}</ThemedText>
-            </View>
-            <ThemedText accessibilityLiveRegion="polite">{turn.result.message}</ThemedText>
-            {turn.result.stations.map((station) => (
-              <DriverCard key={station.id} tone="subtle">
-                <ThemedText type="defaultSemiBold">{station.name}</ThemedText>
-                <ThemedText style={{ color: colors.icon }}>{station.address || copy.unknown}</ThemedText>
-                <ThemedText>{copy.price} · {station.price_per_kwh == null ? copy.unknown : formatStationPrice(station.price_per_kwh)}</ThemedText>
-                <ThemedText>{copy.power} · {station.max_power_kw == null ? copy.unknown : `${number.format(station.max_power_kw)} kW`}</ThemedText>
-                <ThemedText>{copy.connectors} · {station.connector_codes.join(', ') || copy.unknown}</ThemedText>
-                <ThemedText>{station.always_open ? copy.always : `${copy.hours} · ${station.opening_time && station.closing_time
-                  ? `${station.opening_time.slice(0, 5)}–${station.closing_time.slice(0, 5)}` : copy.unknown}`}</ThemedText>
-                <ThemedText>{copy.status} · {Object.entries(DRIVER_COPY.stationStatuses)
-                  .find(([status]) => status === station.status)?.[1] ?? copy.unknown}</ThemedText>
-                <BaseButton secondary label={copy.view} icon="arrow-forward"
-                  onPress={() => router.push({ pathname: '/stations/[id]', params: { id: station.id } })} />
+        <ScrollView ref={history} style={styles.fill} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.history}>
+          {turns.length === 0 && (
+            <DriverCard variant="hero" tone="energy">
+              <ThemedText type="sectionTitle">Bạn muốn tìm trạm nào?</ThemedText>
+              <ThemedText type="body">{copy.intro}</ThemedText>
+              <ThemedText type="label">{copy.quickQuestions}</ThemedText>
+              <View style={styles.chipWrap}>
+                {copy.examples.map((example) => (
+                  <ChoiceChip key={example} label={example} tone="energy" disabled={ask.isPending} selected={question === example}
+                    onPress={() => { if (!ask.isPending) setQuestion(example); }} />
+                ))}
+              </View>
+            </DriverCard>
+          )}
+          {turns.map((turn) => (
+            <View key={turn.id} style={styles.turnGroup} onLayout={event => {
+              if (revealLatest.current !== turn.id) return;
+              revealLatest.current = null;
+              history.current?.scrollTo({ y: Math.max(0, event.nativeEvent.layout.y - spacing.md) });
+            }}>
+              <View style={[styles.userBubble, { backgroundColor: colors.tint }]}>
+                <ThemedText type="body" style={{ color: colors.onTint }}>{turn.question}</ThemedText>
+              </View>
+              <DriverCard>
+                <View style={styles.aiHeader}>
+                  <Ionicons name="sparkles-outline" size={16} color={colors.tint} />
+                  <ThemedText style={[styles.aiLabel, { color: colors.tint }]}>{copy.assistant}</ThemedText>
+                </View>
+                <ThemedText accessibilityLiveRegion="polite">{turn.result.message}</ThemedText>
+                {turn.result.stations.map((station) => (
+                  <DriverCard key={station.id} density="compact" variant="outlined">
+                    <ThemedText type="defaultSemiBold">{station.name}</ThemedText>
+                    <ThemedText style={{ color: colors.icon }}>{station.address || copy.unknown}</ThemedText>
+                    <ThemedText>{copy.price} · {station.price_per_kwh == null ? copy.unknown : formatStationPrice(station.price_per_kwh)}</ThemedText>
+                    <ThemedText>{copy.power} · {station.max_power_kw == null ? copy.unknown : `${number.format(station.max_power_kw)} kW`}</ThemedText>
+                    <ThemedText>{copy.connectors} · {station.connector_codes.join(', ') || copy.unknown}</ThemedText>
+                    <ThemedText>{station.always_open ? copy.always : `${copy.hours} · ${station.opening_time && station.closing_time
+                      ? `${station.opening_time.slice(0, 5)}–${station.closing_time.slice(0, 5)}` : copy.unknown}`}</ThemedText>
+                    <ThemedText>{copy.status} · {Object.entries(DRIVER_COPY.stationStatuses)
+                      .find(([status]) => status === station.status)?.[1] ?? copy.unknown}</ThemedText>
+                    <BaseButton variant="soft" size="sm" label={copy.view} icon="arrow-forward"
+                      onPress={() => router.push({ pathname: '/stations/[id]', params: { id: station.id } })} />
+                  </DriverCard>
+                ))}
               </DriverCard>
-            ))}
-          </DriverCard>
+            </View>
+          ))}
+        </ScrollView>
+        <View style={[styles.composer, { backgroundColor: colors.surface }]}>
+          {!!error && <ThemedText type="caption" accessibilityRole="alert" style={{ color: colors.danger }}>{error}</ThemedText>}
+          {ask.isPending && <ThemedText type="caption" accessibilityLiveRegion="polite">{copy.sending}</ThemedText>}
+          <View style={styles.actionsRow}>
+            <View style={styles.fill}>
+              <BaseInput label={copy.question} hideLabel placeholder={copy.question} multiline scrollEnabled
+                value={question} onChangeText={setQuestion} editable={!ask.isPending} maxLength={MAX_QUESTION_LENGTH}
+                style={styles.input} />
+            </View>
+            <IconButton icon="send" tone="brand" variant="solid" accessibilityLabel={copy.send} loading={ask.isPending}
+              disabled={ask.isPending || !question.trim()} onPress={() => void send()} />
+          </View>
         </View>
-      ))}
-    </DriverScreen>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  introHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  fill: { flex: 1 },
+  frame: { flex: 1, width: '100%', maxWidth: sizing.contentMax, alignSelf: 'center' },
+  toolbar: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, padding: spacing.sm },
+  history: { padding: spacing.md, gap: spacing.lg },
+  composer: { gap: spacing.xs, padding: spacing.sm },
+  input: { minHeight: sizing.touch, maxHeight: 120 },
   aiBadge: { width: 32, height: 32, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.xs },
-  actionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  grow: { flexGrow: 1 },
+  actionsRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   turnGroup: { gap: spacing.sm },
   userBubble: {
     alignSelf: 'flex-end',

@@ -10,7 +10,7 @@ import { TripSummaryCard } from '../components/TripSummaryCard';
 import { TripResultsPanel, type SheetContent } from '../components/TripResultsPanel';
 import { useCurrentPosition } from '../../maps/hooks/useCurrentPosition';
 import type { CameraCommand } from '../components/TripRouteMap';
-import { ThemedText } from '@/components/themed-text';
+import { DriverEmpty } from '@/src/components/base/DriverResults';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { BaseButton } from '@/src/components/base/BaseButton';
@@ -39,10 +39,8 @@ export function TripSuggestionResultsScreen() {
   const colors = Colors[useColorScheme()];
   return <SafeAreaView edges={['left', 'right', 'bottom']} style={{ flex: 1, backgroundColor: colors.background }}>
     {data ? <SuggestionResults key={data.suggestion.suggestion_id} session={data} />
-      : <>
-        <ThemedText>{copy.resultsUnavailable}</ThemedText>
-        <BaseButton label={copy.backToHome} onPress={() => router.dismissTo('/')} />
-      </>}
+      : <DriverEmpty icon="time-outline" title="Không còn kết quả" description={copy.resultsUnavailable}
+          action={<BaseButton label={copy.backToHome} onPress={() => router.dismissTo('/')} />} />}
   </SafeAreaView>;
 }
 
@@ -140,6 +138,10 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
 
   function prepare(stops: TripStop[]) {
     if (!hasDestination || result.mode !== 'NO_CHARGE_REQUIRED' || stops.length) return;
+    if (sessionExpired || Date.now() >= session.expiresAt) {
+      setError(copy.previewExpired);
+      return;
+    }
     void run('preview', async () => {
       setPreview(undefined);
       setSaved(false);
@@ -267,7 +269,8 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
   const estimates = useMemo(() => manualMode ? estimateStations(stations, manual, origin, nextRange) : undefined,
     [manualMode, stations, manual, origin, nextRange]);
   const pending = progressMutation.isPending ? progressMutation.variables?.stops : undefined;
-  const feedback = success || gps.locationError;
+  const expired = manualMode && !!progress?.preview && planExpired && !saved;
+  const feedback = (!expired && !saved && success) || gps.locationError;
   const notice = error || (busy ? (saving.isPending ? copy.savingTrip : manualMode ? 'Đang xác minh hành trình…' : copy.calculating)
     : rejected ? copy.stopUnreachable(rejected.blocked_station ?? '')
     : feedback ? feedback
@@ -283,7 +286,8 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
         selectedStationId={selectedStationId} onSelect={select} location={gps.location} command={previewCommand} topPadding={topPadding} bottomPadding={sheetHeight} compact={compact}
         cameraPaused={settled.position !== sheetPosition} />
       <View pointerEvents="box-none" style={{ flex: 1, marginBottom: sheetHeight }}>
-        <TripSummaryCard result={result} radius={searchRadiusKm} count={manual.length} progress={progress}
+        <TripSummaryCard origin={origin} destination={destination} rejected={!!rejected} expired={expired}
+        result={result} radius={searchRadiusKm} count={manual.length} progress={progress}
         expanded={summaryExpanded} toggle={() => setExpanded(!summaryExpanded)} onHeight={setTopPadding} notice={notice} />
         <TripMapControls list={() => open('stations')} locating={gps.locating} compact={compact}
         locate={async () => { if (await gps.locate()) setCommand({ target: 'location' }); }}
@@ -291,7 +295,10 @@ function SuggestionResults({ session }: { session: SuggestionSession }) {
       </View>
     </View>
     <TripResultsSheet containerHeight={height} visibleHeight={sheetHeight} position={sheetPosition} onSettled={onSettled}>
-      <TripResultsPanel clearStation={clearSelection}
+      <TripResultsPanel pendingLabel={pending && (pending.length < manual.length ? 'Đang cập nhật sau khi bỏ trạm…'
+        : pending.length > manual.length ? 'Đang xác minh điểm dừng…'
+        : pending.some((stop, index) => stop.station_id !== manual[index]?.station_id) ? 'Đang kiểm tra thứ tự mới…' : 'Đang xác minh các chặng…')}
+        clearStation={clearSelection}
         verifying={!!pending?.some(stop => stop.station_id === selectedStationId && !manual.some(s => s.station_id === selectedStationId))}
         estimates={estimates} planExpired={planExpired} sessionExpired={sessionExpired}
         origin={origin} destination={destination} automatic={automatic} result={result} content={sheetContent} selectedStationId={selectedStationId}

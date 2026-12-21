@@ -97,6 +97,8 @@ test('direct results render the validated destination list and a distinct empty 
     '../hooks/useTripOperation': { useTripOperation: () => ({}) },
     '../services/tripWorkflowService': { tripWorkflowService: {} },
   };
+  stubs['./JourneyMetrics'] = { pointLabel: p => p.address };
+  stubs['@/src/components/base/MetricTile'] = { MetricTile: p => [p.label, p.value, p.unit] };
   screen.require = name => stubs[name] ?? new Proxy({}, { get: (_, key) => String(key) });
   screen._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
@@ -105,7 +107,7 @@ test('direct results render the validated destination list and a distinct empty 
     if (Array.isArray(node)) return node.map(render).join(' ');
     if (!node || typeof node !== 'object') return String(node ?? '');
     if (typeof node.type === 'function') return render(node.type(node.props));
-    return [node.props.label, render(node.props.children)].join(' ');
+    return [node.props.label ?? node.props.accessibilityLabel, render(node.props.children)].join(' ');
   }
   const panel = screen.exports.TripResultsPanel;
   const stations = Array.from({ length: 8 }, (_, i) => ({ station_id: String(i), station_name: 'S' + i,
@@ -537,15 +539,18 @@ test('result screen keeps selection by ID across geometry changes and ignores st
     const child = screen.exports.TripSuggestionResultsScreen().props.children;
     const [canvas, sheet] = child.type(child.props).props.children;
     const [map, overlay] = canvas.props.children;
-    return { map: map.props, panel: sheet.props.children.props, sheet: sheet.props,
+    return { identity: [map.type, map.key], map: map.props, panel: sheet.props.children.props, sheet: sheet.props,
       controls: overlay.props.children[1].props };
   }
+  const identity = render().identity;
   assert.equal(render().sheet.position, 'closed');
   render().controls.list();
+  assert.deepEqual(render().identity, identity);
   assert.equal(render().sheet.position, 'collapsed');
   assert.equal(render().panel.content, 'stations');
   render().panel.select('a');
   assert.equal(render().sheet.position, 'expanded');
+  assert.deepEqual(render().identity, identity);
   assert.equal(render().panel.automatic.id, 'a');
   assert.equal(render().map.selectedStationId, 'a');
   assert.equal(back(), true);
@@ -573,6 +578,11 @@ test('result screen keeps selection by ID across geometry changes and ignores st
   assert.equal(selected.panel.content, 'details');
   assert.equal(requests, 0);
   result.mode = 'NO_CHARGE_REQUIRED';
+  const deadline = session.expiresAt;
+  session.expiresAt = Date.now() - 1;
+  render().panel.prepare([]);
+  assert.equal(requests,0,'expired direct preview must not contact the provider');
+  session.expiresAt = deadline;
   render().panel.prepare([]);
   render().map.onSelect('b');
   finish({ plan_id: 'old', source: 'suggested', stops: [{ station_id: 'a' }] });

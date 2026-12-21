@@ -28,18 +28,19 @@ interface PreviewImageItem {
 }
 
 interface PreviewImageProps extends PreviewImageItem {
+  onThumbnailError?: () => void;
   style: StyleProp<ViewStyle>;
   gallery?: readonly PreviewImageItem[];
   index?: number;
 }
 
-export function PreviewImage({ uri, label, style, gallery, index = 0 }: PreviewImageProps) {
+export function PreviewImage({ uri, label, style, gallery, onThumbnailError, index = 0 }: PreviewImageProps) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <Pressable style={[style, styles.clip]} accessibilityRole="imagebutton" accessibilityLabel={copy.open(label)}
         onPress={() => setOpen(true)}>
-        <Image source={uri} style={StyleSheet.absoluteFill} contentFit="cover" />
+        <Image source={uri} onError={onThumbnailError} style={StyleSheet.absoluteFill} contentFit="cover" />
       </Pressable>
       {open && <ImageViewer images={gallery ?? [{ uri, label }]} initialIndex={index} onClose={() => setOpen(false)} />}
     </>

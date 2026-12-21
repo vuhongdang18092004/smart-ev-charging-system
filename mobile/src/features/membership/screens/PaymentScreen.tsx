@@ -1,3 +1,4 @@
+import { PaymentBadge } from '../components/PaymentBadge';
 import { formatVnd } from "@/src/lib/formatVnd";
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
@@ -10,7 +11,7 @@ import { DriverResults } from '@/src/components/base/DriverResults';
 import { DriverCard, DriverScreen } from '@/src/components/layout/DriverScreen';
 import { VietQr } from '../components/VietQr';
 import { TransferDetails } from '../components/TransferDetails';
-import { PAYMENT_POLL_MS, QUERY, formatDate, statuses } from '../constants';
+import { PAYMENT_POLL_MS, QUERY, formatDate } from '../constants';
 import { useVipPlan } from '../hooks';
 import { checkoutLink, fulfilled, pollable } from '../payment-state';
 import { membershipService, paymentError } from '../service';
@@ -87,28 +88,30 @@ function PaymentOrder({ id }: { id: string }) {
   const url = checkoutLink(order?.checkout_url);
 
   return <DriverScreen insetTop={false}>
-    {!order ? <DriverResults status={query.isError ? 'error' : 'loading'} retry={() => void check()} /> : <DriverCard>
-      <ThemedText type="subtitle">{formatVnd(order.amount_vnd)}</ThemedText>
-      <ThemedText type="defaultSemiBold">{order.status === 'PAID' ? 'Đã thanh toán, đang xác nhận quyền VIP' : statuses[order.status]}</ThemedText>
+    {!order ? <DriverResults status={query.isError ? 'error' : 'loading'} retry={() => void check()} /> : <DriverCard variant="outlined">
+      <PaymentBadge order={order} />
+      <ThemedText type="label">ChargeOps VIP · PayOS</ThemedText>
+      <ThemedText type="metricLarge">{order.amount_vnd == null ? '—' : formatVnd(order.amount_vnd)}</ThemedText>
+      {order.status !== 'PENDING' && !!order.description && <ThemedText type="body">{order.description}</ThemedText>}
       {order.status === 'REVIEW_REQUIRED' && <ThemedText>Đơn đang được đối soát. Vui lòng chờ kết quả xác nhận.</ThemedText>}
-      <ThemedText>Mã đơn {order.order_code}</ThemedText>
-      <ThemedText>Hết hạn {formatDate(order.expires_at)}</ThemedText>
+      <ThemedText selectable type="bodyStrong">Mã đơn {order.order_code}</ThemedText>
+      <ThemedText type="caption">Hết hạn {formatDate(order.expires_at)}</ThemedText>
       {order.status === 'PENDING' && <>
         <Countdown expires={order.expires_at} active={focused && foreground} />
         {order.qr_code && <VietQr payload={order.qr_code} />}
         <TransferDetails order={order} />
-        {url && <BaseButton label="Mở PayOS" onPress={() => {
+        {url && <BaseButton variant="primary" icon="open-outline" disabled={busy} label="Mở PayOS" onPress={() => {
           void Linking.openURL(url).catch(() => setError('Không mở được trang thanh toán PayOS.'));
         }} />}
-        <BaseButton secondary disabled={busy} label="Hủy thanh toán" onPress={() => Alert.alert('Hủy đơn thanh toán?',
+        <BaseButton variant="destructiveSoft" disabled={busy} label="Hủy thanh toán" onPress={() => Alert.alert('Hủy đơn thanh toán?',
           'PayOS sẽ kiểm tra trạng thái trước khi hủy.', [
             { text: 'Quay lại', style: 'cancel' },
             { text: 'Hủy đơn', style: 'destructive', onPress: () => void check('cancel') },
           ])} />
       </>}
       {(error || query.isError) && <ThemedText accessibilityRole="alert">{error || 'Chưa cập nhật được trạng thái đơn.'}</ThemedText>}
-      <BaseButton secondary disabled={busy} label={busy ? 'Đang kiểm tra…' : 'Làm mới trạng thái'} onPress={() => void check()} />
-      {pollable(order) && <BaseButton secondary disabled={busy} label="Kiểm tra lại với PayOS" onPress={() => void check('reconcile')} />}
+      <BaseButton variant="outline" loading={busy} icon="refresh" disabled={busy} label={busy ? 'Đang kiểm tra…' : 'Làm mới trạng thái'} onPress={() => void check()} />
+      {pollable(order) && <BaseButton variant="ghost" disabled={busy} label="Kiểm tra lại với PayOS" onPress={() => void check('reconcile')} />}
     </DriverCard>}
     {!order && !!error && <ThemedText accessibilityRole="alert">{error}</ThemedText>}
   </DriverScreen>;
@@ -132,14 +135,15 @@ function PaymentSuccess({ order }: { order: Payment }) {
     refetchOnMount: 'always' });
   const plan = useVipPlan();
   return <DriverScreen title="Thanh toán thành công!" insetTop={false}>
-    <DriverCard tone="success">
+    <DriverCard variant="hero" tone="brand">
+      <PaymentBadge order={order} />
       <ThemedText type="subtitle">Bạn đã nâng cấp lên ChargeOps VIP.</ThemedText>
       <ThemedText>Mã đơn {order.order_code} · {formatVnd(order.amount_vnd)}</ThemedText>
-      {plan.data && <ThemedText>Đã được cấp {plan.data.bonus_quota} lượt gợi ý VIP.</ThemedText>}
+      {plan.data?.bonus_quota != null && <ThemedText>Hạn mức bổ sung của gói hiện tại · {plan.data.bonus_quota} lượt gợi ý VIP.</ThemedText>}
       {member.isFetching ? <ThemedText>Đang cập nhật lượt gợi ý…</ThemedText>
         : member.isError ? <BaseButton secondary label="Tải lại lượt gợi ý" onPress={() => void member.refetch()} />
         : member.data && <>
-          <ThemedText>Còn {member.data.total_remaining} lượt gợi ý.</ThemedText>
+          {member.data.total_remaining != null && <ThemedText>Còn {member.data.total_remaining} lượt gợi ý.</ThemedText>}
           {member.data.vip_expires_at && <ThemedText>VIP hết hạn {formatDate(member.data.vip_expires_at)}</ThemedText>}
         </>}
       <BaseButton label="Tiếp tục sử dụng" onPress={() => router.dismissTo('/profile')} />

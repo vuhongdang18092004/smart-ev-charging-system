@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { Alert, Share, StyleSheet } from 'react-native';
 import { BaseButton } from '@/src/components/base/BaseButton';
-import { PreviewImage } from '@/src/components/base/PreviewImage';
+import { ArticleImage } from '../components/ArticleImage';
 import { radius } from '@/src/constants/theme';
 import { ThemedText } from '@/components/themed-text';
 import { DriverResults } from '@/src/components/base/DriverResults';
@@ -28,13 +28,13 @@ function NewsArticle({ slug }: { slug: string }) {
   const article = resource.data;
   return (
     <DriverScreen insetTop={false} title={article.title} description={article.summary}>
-      {article.thumbnail_url && <PreviewImage uri={article.thumbnail_url} label={article.title} style={styles.cover} />}
-      <ThemedText>{new Date(article.published_at).toLocaleDateString('vi-VN')}</ThemedText>
-            <ThemedText style={styles.body}>{article.content}</ThemedText>
-      <BaseButton label="Chia sẻ bài viết" icon="share-social-outline" secondary
+      <ArticleImage uri={article.thumbnail_url} label={article.title} style={styles.cover} />
+      <ThemedText type="caption">{new Date(article.published_at).toLocaleDateString('vi-VN')}</ThemedText>
+      <ThemedText selectable type="body" style={styles.body}>{article.content}</ThemedText>
+      <BaseButton label="Chia sẻ bài viết" icon="share-social-outline" variant="outline"
         onPress={() => void Share.share({ message: [article.title, article.summary].filter(Boolean).join('\n\n') }).catch(() => Alert.alert('Không thể chia sẻ bài viết.'))} />
     </DriverScreen>
   );
 }
 
-const styles = StyleSheet.create({ cover: { width: '100%', aspectRatio: 1.8, borderRadius: radius.card }, body: { fontSize: 16, lineHeight: 26 } });
+const styles = StyleSheet.create({ cover: { width: '100%', aspectRatio: 1.8, borderRadius: radius.card }, body: { lineHeight: 27 } });

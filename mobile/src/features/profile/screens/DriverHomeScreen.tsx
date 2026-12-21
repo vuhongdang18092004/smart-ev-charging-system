@@ -1,16 +1,14 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useEffect, useMemo } from 'react';
-import { StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { BaseButton } from '@/src/components/base/BaseButton';
-import { DriverResults } from '@/src/components/base/DriverResults';
+import { DriverEmpty, DriverResults } from '@/src/components/base/DriverResults';
 import { QuickThemeToggle } from '@/src/components/base/ThemeSwitcher';
 import { DriverCard, DriverScreen } from '@/src/components/layout/DriverScreen';
 import { AUTH_COPY } from '@/src/constants/authCopy';
-import { radius, sizing, spacing } from '@/src/constants/theme';
+import { VehicleCard } from '@/src/features/vehicles/components/VehicleCard';
 import { VEHICLE_COPY, VEHICLES_ROUTE } from '@/src/features/vehicles/constants';
 
 import { useDriverVehicles } from '@/src/features/vehicles/hooks/useVehicles';
@@ -31,7 +29,7 @@ export function DriverHomeScreen() {
 function DriverHome({ driverId, name }: { driverId: string; name: string }) {
   const router = useRouter();
   const colors = Colors[useColorScheme()];
-  const { data: vehicles, isSuccess: vehiclesLoaded } = useDriverVehicles();
+  const { data: vehicles, isSuccess: vehiclesLoaded, isPending, isError, refetch } = useDriverVehicles();
   const selection = useVehicleStore((value) => value.selection);
   const select = useVehicleStore((value) => value.select);
   const { state: trip, change, retry } = useTripDraft(driverId);
@@ -55,20 +53,13 @@ function DriverHome({ driverId, name }: { driverId: string; name: string }) {
       description="Tìm kiếm & gợi ý trạm sạc thông minh"
       headerRight={<QuickThemeToggle />}
     >
-      <DriverCard tone={vehicle ? 'success' : 'surface'}>
-        <View style={styles.heading}>
-          <View style={[styles.tile, { backgroundColor: vehicle ? colors.tint : colors.subtle }]}>
-            <Ionicons name="car-sport-outline" size={sizing.icon} color={vehicle ? colors.onTint : colors.tint} />
-          </View>
-          <View style={styles.title}>
-            <ThemedText type="subtitle">{vehicle?.name ?? VEHICLE_COPY.title}</ThemedText>
-            <ThemedText style={{ color: colors.icon }}>
-              {vehicle?.vehicle_option ? [vehicle.vehicle_option.brand_name, vehicle.vehicle_option.model].join(' ') : 'Xem xe và thông số sạc'}
-            </ThemedText>
-          </View>
-        </View>
-        <BaseButton label={vehicle ? 'Đổi xe' : 'Quản lý xe'} icon="swap-horizontal" secondary onPress={() => router.push(VEHICLES_ROUTE)} />
-      </DriverCard>
+      {isError && <DriverResults status="error" message={VEHICLE_COPY.error} retry={() => void refetch()} />}
+      {isPending && !vehicles && <DriverResults status="loading" message={VEHICLE_COPY.loading} />}
+      {vehicle ? <VehicleCard mode="hero" vehicle={vehicle} onSwitch={() => router.push(VEHICLES_ROUTE)} />
+        : vehicles && <DriverEmpty icon="car-sport-outline"
+          title={vehicles.length ? 'Chưa chọn xe' : VEHICLE_COPY.empty}
+          action={<BaseButton variant="soft" size="sm" icon={vehicles.length ? 'swap-horizontal' : 'add'}
+            label={vehicles.length ? 'Chọn xe' : VEHICLE_COPY.add} onPress={() => router.push(VEHICLES_ROUTE)} />} />}
 
       {trip.status === 'ready'
         ? <TripSetupForm draft={trip.draft} onChange={change} />
@@ -81,9 +72,3 @@ function DriverHome({ driverId, name }: { driverId: string; name: string }) {
     </DriverScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  heading: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  tile: { width: sizing.touch, height: sizing.touch, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center' },
-  title: { flex: 1, gap: 2 },
-});

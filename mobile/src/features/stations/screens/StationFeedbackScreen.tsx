@@ -1,3 +1,4 @@
+import { SectionHeader } from '@/src/components/base/SectionHeader';
 import { useCallback, useRef, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -135,47 +136,45 @@ function StationFeedback({ id, userId, reporting }: { id: string; userId: string
       {reviewStatus.isSuccess && reviewStatus.data
         ? <ThemedText>{FEEDBACK_COPY.duplicate}</ThemedText>
         : <DriverResults status={reviewStatus.isError ? 'error' : 'loading'} retry={() => void reviewStatus.refetch()} />}
-      <BaseButton label="Quay lại chi tiết trạm" secondary onPress={backToStation} />
+      <BaseButton label="Quay lại chi tiết trạm" variant="ghost" onPress={backToStation} />
     </KeyboardAwareScreen>;
   }
 
   const gallery = photos.map((photo, index) => ({ uri: photo.uri, label: FEEDBACK_COPY.photoPreview(index) }));
   return (
     <KeyboardAwareScreen insetTop={false}>
-      {resource.status === 'ready' ? <DriverCard>
-        <ThemedText type="subtitle">{resource.data.station.name}</ThemedText>
-        <ThemedText>{resource.data.station.address}</ThemedText>
+      {resource.status === 'ready' ? <DriverCard variant="hero" tone="energy">
+        <SectionHeader icon="flash" title={resource.data.station.name} description={resource.data.station.address} />
       </DriverCard> : <DriverResults status={resource.status} retry={retry} />}
       <DriverCard>
-        <ThemedText type="subtitle">{reporting ? 'Phân loại sự cố' : 'Trải nghiệm sạc thế nào?'}</ThemedText>
+        <SectionHeader title={reporting ? 'Phân loại sự cố' : 'Trải nghiệm sạc thế nào?'} icon={reporting ? 'warning-outline' : 'star-outline'} />
         <View style={styles.choices}>
           {reporting
-            ? issueTypes.map(({ id, label }) => <ChoiceChip key={id} label={label} selected={issue === id} onPress={() => setIssue(id)} />)
-            : ratings.map((value) => <ChoiceChip key={value} label={`${value} ★`} selected={rating === value}
+            ? issueTypes.map(({ id, label }) => <ChoiceChip compact tone={reporting ? 'brand' : 'warning'} key={id} label={label} selected={issue === id} onPress={() => setIssue(id)} />)
+            : ratings.map((value) => <ChoiceChip compact tone={reporting ? 'brand' : 'warning'} key={value} label={`${value} ★`} selected={rating === value}
               onPress={() => setRating(value)} />)}
         </View>
       </DriverCard>
       <DriverCard>
         <BaseInput label={reporting ? 'Mô tả chi tiết sự cố' : 'Nhận xét chi tiết'}
           value={note} onChangeText={setNote} multiline maxLength={500} />
-        <ThemedText>{note.length}/500</ThemedText>
+        <ThemedText type="caption">{note.length}/500</ThemedText>
       </DriverCard>
       <DriverCard>
-        <ThemedText type="subtitle">{FEEDBACK_COPY.photos}</ThemedText>
-        <ThemedText>{FEEDBACK_COPY.photoLimit}</ThemedText>
+        <SectionHeader icon="images-outline" title={FEEDBACK_COPY.photos} description={FEEDBACK_COPY.photoLimit} />
         {photos.map((photo, index) => <View key={photo.uri} style={styles.photo}>
           <PreviewImage {...gallery[index]} style={styles.preview} gallery={gallery} index={index} />
-          <BaseButton label={FEEDBACK_COPY.removePhoto} secondary disabled={busy}
+          <BaseButton label={FEEDBACK_COPY.removePhoto} variant="ghost" disabled={busy}
             onPress={() => setPhotos((current) => current.filter((item) => item.uri !== photo.uri))} />
         </View>)}
-        <BaseButton label={FEEDBACK_COPY.selectPhotos} icon="images-outline" secondary
+        <BaseButton label={FEEDBACK_COPY.selectPhotos} icon="images-outline" variant="outline"
           disabled={busy || photos.length >= MAX_FEEDBACK_IMAGES} onPress={() => void selectPhotos()} />
       </DriverCard>
-      {!!error && <ThemedText accessibilityRole="alert">{error}</ThemedText>}
-      <BaseButton label={busy ? FEEDBACK_COPY.sending : reporting ? 'Gửi báo cáo sự cố' : 'Gửi đánh giá'}
+      {!!error && <DriverResults status="error" message={error} />}
+      <BaseButton variant="primary" size="lg" loading={busy} label={busy ? FEEDBACK_COPY.sending : reporting ? 'Gửi báo cáo sự cố' : 'Gửi đánh giá'}
         icon="send-outline" disabled={busy || resource.status !== 'ready' || (reporting ? !issue : rating < 1)}
         onPress={() => void submit()} />
-      <BaseButton label="Quay lại chi tiết trạm" secondary disabled={busy} onPress={backToStation} />
+      <BaseButton label="Quay lại chi tiết trạm" variant="ghost" disabled={busy} onPress={backToStation} />
     </KeyboardAwareScreen>
   );
 }
@@ -191,6 +190,6 @@ function feedbackError(error: unknown, uploading: boolean, reporting: boolean) {
 
 const styles = StyleSheet.create({
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  photo: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  photo: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   preview: { width: 72, height: 72, borderRadius: 8 },
 });

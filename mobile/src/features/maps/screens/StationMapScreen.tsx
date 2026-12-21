@@ -3,11 +3,11 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Platform, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { BaseButton } from '@/src/components/base/BaseButton';
-import { DriverPagination, DriverResults } from '@/src/components/base/DriverResults';
+import { DriverEmpty, DriverPagination, DriverResults } from '@/src/components/base/DriverResults';
 import { DriverCard, DriverScreen } from '@/src/components/layout/DriverScreen';
 import { radius, spacing } from '@/src/constants/theme';
 import { useApiResource } from '@/src/hooks/useApiResource';
-import { StationCard } from '@/src/features/stations/components/StationCard';
+import { StationResult } from '@/src/features/stations/components/StationResult';
 import { stationService } from '@/src/features/stations/services/stationService';
 import { hasStationCoordinates } from '@/src/features/stations/utils/stationLocation';
 import { useStationFilterStore } from '@/src/store/stationFilterStore';
@@ -40,9 +40,9 @@ function StationMap({ preset, keyword, manual }: { preset?: SearchPreset; keywor
 
   return (
     <DriverScreen insetTop={false}>
-      <BaseButton label="Dạng danh sách" icon="list-outline" secondary onPress={() => router.dismissTo({ pathname: '/stations', params: { q: keyword, preset: preset?.id } })} />
+      <BaseButton label="Dạng danh sách" icon="list-outline" variant="soft" size="sm" onPress={() => router.dismissTo({ pathname: '/stations', params: { q: keyword, preset: preset?.id } })} />
       {resource.status !== 'ready' ? <DriverResults status={resource.status} retry={retry} /> : <>
-        <ThemedText type="defaultSemiBold">
+        <ThemedText type="label">
           {stations.filter(hasStationCoordinates).length} trạm có tọa độ trong {stations.length} kết quả đã tải
         </ThemedText>
         {Platform.OS !== 'web' ? <>
@@ -52,16 +52,16 @@ function StationMap({ preset, keyword, manual }: { preset?: SearchPreset; keywor
                 ? [preset.criteria.longitude, preset.criteria.latitude] : undefined)} onSelect={setSelectedId} />
           </View>
           <BaseButton label={locating ? 'Đang lấy vị trí…' : 'Vị trí của tôi'} icon="locate-outline"
-            disabled={locating} secondary onPress={() => void locate()} />
+            loading={locating} disabled={locating} variant="outline" onPress={() => void locate()} />
           {locationError && <ThemedText accessibilityRole="alert">{locationError}</ThemedText>}
-          {selected && <StationCard station={selected} />}
+          {selected && <StationResult station={selected} />}
         </> : <>
           <DriverCard tone="subtle">
             <ThemedText>Bản đồ tương tác có trên Android và iOS. Bạn vẫn có thể mở chỉ đường tới trạm.</ThemedText>
           </DriverCard>
-          {stations.map((station) => <StationCard key={station.id} station={station} />)}
+          {stations.map((station) => <StationResult key={station.id} station={station} />)}
         </>}
-        {!stations.length && <ThemedText>Chưa có trạm sạc phù hợp.</ThemedText>}
+        {!stations.length && <DriverEmpty icon="map-outline" message="Chưa có trạm sạc phù hợp." />}
         <DriverPagination page={page} totalPages={resource.data.total_pages} onChange={setPage} />
       </>}
     </DriverScreen>

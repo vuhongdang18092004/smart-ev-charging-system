@@ -2,9 +2,9 @@ import type { ReactNode } from 'react';
 import { ScrollView, StyleSheet, View, type RefreshControlProps, type StyleProp, type ViewStyle } from 'react-native';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 import { ThemedText } from '@/components/themed-text';
-import { Colors } from '@/constants/theme';
+import { Colors, Tones, type Tone } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { radius, shadow, sizing, spacing } from '@/src/constants/theme';
+import { elevation, radius, shadow, sizing, spacing } from '@/src/constants/theme';
 
 export function DriverScreen({
   title, description, headerRight, children, insetTop = true, refreshControl, fixedHeader = false, tabScreen = false,
@@ -49,19 +49,36 @@ export function DriverScreen({
   );
 }
 
-export function DriverCard({ children, tone = 'surface', style }: {
+export interface DriverCardProps {
+  variant?: 'default' | 'outlined' | 'elevated' | 'flat' | 'soft' | 'hero' | 'selected';
+  density?: 'compact' | 'regular' | 'spacious';
   children: ReactNode;
-  tone?: 'surface' | 'subtle' | 'success';
+  tone?: 'surface' | 'subtle' | Tone;
   style?: StyleProp<ViewStyle>;
-}) {
+}
+
+export function DriverCard({ children, tone = 'surface', style, variant, density }: DriverCardProps) {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme];
-  const borderColor = tone === 'success' ? colors.tint + '44' : colors.outline;
+  const legacy = tone === 'surface' || tone === 'subtle' || tone === 'success';
+  const themed = variant === 'soft' || variant === 'hero' || variant === 'selected' || !legacy;
+  const accentTone = tone === 'surface' || tone === 'subtle'
+    ? variant === 'selected' ? 'selected' : 'brand' : tone;
+  const raised = variant === 'elevated';
+  const backgroundColor = themed ? Tones[colorScheme][accentTone].background : raised ? colors.surfaceElevated : colors[tone];
+  const borderColor = variant === 'selected' ? Tones[colorScheme][accentTone].border : variant === 'outlined' ? colors.borderStrong
+    : tone === 'success' ? colors.tint + '44' : colors.outline;
   return (
     <View style={[
       styles.card,
-      colorScheme === 'light' && styles.lightShadow,
-      { backgroundColor: colors[tone], borderColor },
+      colorScheme === 'light' && (!variant || variant === 'default') && styles.lightShadow,
+      raised && colorScheme === 'light' && elevation.raised,
+      { backgroundColor, borderColor },
+      variant === 'flat' && { borderWidth: 0 },
+      variant === 'hero' && { borderRadius: radius.hero },
+      variant === 'selected' && { borderWidth: 2 },
+      density === 'compact' && { padding: spacing.md, gap: spacing.sm },
+      density === 'spacious' && { padding: spacing.xl, gap: spacing.lg },
       style,
     ]}>
       {children}

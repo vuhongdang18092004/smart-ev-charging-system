@@ -45,6 +45,7 @@ test('TC15 displays the QR payload for a pending VIP payment order', () => {
     'react-native': { AppState: { currentState: 'active' } },
     zod: require('zod'),
     '@/src/components/base/DriverResults': { DriverResults: 'Results' },
+    '../components/PaymentBadge': { PaymentBadge: 'PaymentBadge' },
     '../components/VietQr': { VietQr: 'VietQr' },
     '../components/TransferDetails': { TransferDetails: 'TransferDetails' },
     '@/src/lib/formatVnd': { formatVnd: String },
@@ -86,19 +87,22 @@ test('TC25 sends the entered question and renders the returned chatbot answer', 
       },
       useRef: (current) => refs[refIndex++] ??= { current },
     },
-    'react-native': { Keyboard: { dismiss: answerReady }, StyleSheet: { create: (styles) => styles }, View: 'View' },
+    'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
+    '@/src/components/base/IconButton': { IconButton: 'IconButton' },
+    'react-native': { Platform: { OS: 'android' }, KeyboardAvoidingView:'KeyboardAvoidingView', ScrollView:'ScrollView', Keyboard: { dismiss: answerReady }, StyleSheet: { create: (styles) => styles }, View: 'View' },
     '@/constants/theme': { Colors: { light: {} } },
     '@/hooks/use-color-scheme': { useColorScheme: constant('light') },
     '@/src/components/base/BaseInput': { BaseInput: 'Input' },
     '@/src/components/base/ChoiceChip': { ChoiceChip: 'Chip' },
     '@/src/constants/driverCopy': { DRIVER_COPY: { stationStatuses: {} } },
-    '@/src/constants/theme': { radius: {}, spacing: {}, typography: {} },
+    '@/src/constants/theme': { sizing: {}, radius: {}, spacing: {}, typography: {} },
     '@/src/lib/api/apiError': { ApiError: Error },
     '@/src/features/stations/utils/stationPrice': { formatStationPrice: String },
-    '../constants/stationChatCopy': { STATION_CHAT_COPY: { examples: [], send: 'Gửi' } },
+    '../constants/stationChatCopy': { STATION_CHAT_COPY: { examples: ['Hỏi nhanh'], send: 'Gửi', unavailable:'Mất mạng' } },
     '../services/stationChatService': {
       async askStationChat(input) {
         calls.push(input);
+        if (calls.length > 1) throw new Error('offline');
         return { message: answer, stations: [{ id: 'station-1', name: 'Trạm Fixture', connector_codes: ['CCS2'] }] };
       },
     },
@@ -110,11 +114,23 @@ test('TC25 sends the entered question and renders the returned chatbot answer', 
     return elements(StationChatScreen());
   }
 
+  render().find(element => element.type === 'Chip').props.onPress();
+  assert.equal(render().find(element => element.type === 'Input').props.value,'Hỏi nhanh');
+  assert.equal(calls.length,0);
   render().find((element) => element.type === 'Input').props.onChangeText(question);
-  render().find((element) => element.type === 'Button' && element.props.label === 'Gửi').props.onPress();
+  const send = () => render().find(e => e.type === 'IconButton' && e.props.accessibilityLabel === 'Gửi').props.onPress;
+  const press = send();
+  press();
+  press();
   assert.deepEqual(calls, [{ question, context: undefined }]);
   await updated;
   const displayed = render().filter((element) => element.type === 'Text').map((element) => element.props.children);
   assert.ok(displayed.includes(answer));
   assert.ok(displayed.includes('Trạm Fixture'));
+  render().find(e=>e.type==='Input').props.onChangeText('Câu tiếp theo');
+  send()();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(render().find(e=>e.type==='Input').props.value,'Câu tiếp theo');
+  assert.ok(render().some(e=>e.props.children===answer));
+  assert.ok(render().some(e=>e.props.children==='Mất mạng'));
 });

@@ -1,3 +1,4 @@
+import { ChoiceChip } from '@/src/components/base/ChoiceChip';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { ReactNode } from 'react';
@@ -14,34 +15,31 @@ export function DiscoverySheet({ title, visible, close, reset, apply, tall, chil
 }) {
   const colors = Colors[useColorScheme()];
   return <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
-    <View style={styles.backdrop}>
+    <View style={[styles.backdrop, { backgroundColor: colors.overlay }]}>
       <SafeAreaView edges={['bottom']} style={[styles.sheet, { backgroundColor: colors.surface, borderColor: colors.outline, borderTopWidth: 1 }, tall && styles.tall]}>
         <View style={[styles.handle, { backgroundColor: colors.outline }]} />
         <View style={[styles.header, { borderBottomColor: colors.outline }]}>
           <Pressable accessibilityRole="button" onPress={reset} style={styles.control}><ThemedText style={{ color: colors.tint }}>Đặt lại</ThemedText></Pressable>
-          <ThemedText type="subtitle">{title}</ThemedText>
+          <ThemedText type="sectionTitle" style={{ flexShrink: 1 }}>{title}</ThemedText>
           <Pressable accessibilityRole="button" accessibilityLabel="Đóng" onPress={close} style={styles.control}>
             <Ionicons name="close-outline" size={24} color={colors.text} />
           </Pressable>
         </View>
         <ScrollView style={tall ? styles.body : styles.compactBody} contentContainerStyle={styles.content}>{children}</ScrollView>
-        <View style={styles.footer}><BaseButton label="Áp dụng" onPress={apply} /></View>
+        <View style={styles.footer}><BaseButton variant="primary" label="Áp dụng" onPress={apply} /></View>
       </SafeAreaView>
     </View>
   </Modal>;
 }
 
-export function DiscoveryChip({ label, selected, onPress }: { label: string; selected?: boolean; onPress?: () => void }) {
-  const colors = Colors[useColorScheme()];
-  return <Pressable accessibilityRole="button" accessibilityState={{ selected, disabled: !onPress }} disabled={!onPress}
-    onPress={onPress} style={[styles.chip, { borderColor: selected ? colors.tint : colors.outline,
-      backgroundColor: selected ? colors.tint : colors.surface, opacity: onPress ? 1 : 0.5 }]}>
-    <ThemedText style={selected ? { color: colors.onTint } : undefined}>{label}</ThemedText>
-  </Pressable>;
+export function DiscoveryChip({ label, selected, onPress, tone = 'brand' }: {
+  label: string; selected: boolean; onPress: () => void; tone?: 'brand' | 'chargingAC' | 'chargingDC';
+}) {
+  return <ChoiceChip compact tone={tone} label={label} selected={selected} onPress={onPress} />;
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(9, 14, 26, 0.52)' },
+  backdrop: { flex: 1, justifyContent: 'flex-end' },
   sheet: { borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet, maxHeight: '88%' },
   handle: { width: 40, height: 4, borderRadius: radius.pill, alignSelf: 'center', marginTop: spacing.sm },
   tall: { height: '85%' }, body: { flex: 1 }, compactBody: { flexGrow: 0, flexShrink: 1 },
@@ -49,5 +47,4 @@ const styles = StyleSheet.create({
   control: { minHeight: sizing.touch, minWidth: 62, alignItems: 'center', justifyContent: 'center' },
   content: { padding: spacing.lg, gap: spacing.lg },
   footer: { padding: spacing.lg },
-  chip: { minHeight: sizing.touch, borderRadius: radius.pill, borderWidth: 1, justifyContent: 'center', paddingHorizontal: spacing.md },
 });

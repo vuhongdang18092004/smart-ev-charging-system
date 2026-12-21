@@ -1,15 +1,16 @@
 import { useCallback, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { RefreshControl, StyleSheet, View } from 'react-native';
-import { ThemedText } from '@/components/themed-text';
+import { SectionHeader } from '@/src/components/base/SectionHeader';
+import { IconButton } from '@/src/components/base/IconButton';
 import { BaseButton } from '@/src/components/base/BaseButton';
 import { BaseInput } from '@/src/components/base/BaseInput';
-import { DriverPagination, DriverResults } from '@/src/components/base/DriverResults';
+import { DriverEmpty, DriverPagination, DriverResults } from '@/src/components/base/DriverResults';
 import { DriverScreen } from '@/src/components/layout/DriverScreen';
 import { DRIVER_COPY } from '@/src/constants/driverCopy';
 import { spacing } from '@/src/constants/theme';
 import { useApiResource } from '@/src/hooks/useApiResource';
-import { StationCard } from '../components/StationCard';
+import { StationResult } from '../components/StationResult';
 import { defaultStationFilters, useStationFilterStore } from '@/src/store/stationFilterStore';
 import { StationFilterSheet } from '../components/StationFilterSheet';
 import { useSearchPreset } from '../hooks/useSearchPreset';
@@ -41,6 +42,8 @@ function StationSearch({ initialKeyword, preset }: { initialKeyword: string; pre
   }, preset?.criteria), [filters, keyword, manual, page, preset]);
   const { resource, retry, refreshing } = useApiResource(['stations', keyword, filters, page, manual, preset?.criteria], load);
 
+  const count = manual && filters ? Object.values(filters).filter(Boolean).length : 0;
+
   function search() {
     setPage(0);
     setKeyword(draft.trim());
@@ -50,16 +53,18 @@ function StationSearch({ initialKeyword, preset }: { initialKeyword: string; pre
     <DriverScreen fixedHeader tabScreen title={DRIVER_COPY.stations}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={retry} />}>
       <BaseInput label={DRIVER_COPY.stationSearch} placeholder={DRIVER_COPY.stationSearch} hideLabel
-        icon="search-outline" value={draft} onChangeText={setDraft} maxLength={200}
+        icon="search-outline" density="compact"
+        trailingAction={draft ? <IconButton icon="close" accessibilityLabel="Xóa từ khóa" onPress={() => setDraft('')} /> : null}
+        value={draft} onChangeText={setDraft} maxLength={200}
         returnKeyType="search" onSubmitEditing={search} />
       <View style={styles.actions}>
-        <BaseButton label={DRIVER_COPY.findStation} style={styles.grow} onPress={search} />
-        <BaseButton label="Bộ lọc" icon="options-outline" secondary onPress={() => {
+        <BaseButton variant="primary" size="sm" label={DRIVER_COPY.findStation} style={styles.grow} onPress={search} />
+        <BaseButton label={count ? `Bộ lọc (${count})` : 'Bộ lọc'} icon="options-outline" variant={count ? 'soft' : 'outline'} size="sm" onPress={() => {
           setDraftFilters(manual ? filters : defaultStationFilters);
           setShowFilters(true);
         }} />
       </View>
-      <BaseButton label="Xem dạng bản đồ" icon="map-outline" secondary
+      <BaseButton label="Xem dạng bản đồ" icon="map-outline" variant="ghost" size="sm"
         onPress={() => router.push({ pathname: '/station-map', params: { q: keyword, preset: preset?.id, manual: manual ? '1' : undefined } })} />
       {preset && <StationPresetFilters criteria={preset.criteria} onApply={(criteria) => {
         setPage(0);
@@ -68,9 +73,9 @@ function StationSearch({ initialKeyword, preset }: { initialKeyword: string; pre
       {preset && <BaseButton secondary label={preset.label ? 'Xóa bộ lọc AI · ' + preset.label : 'Xóa bộ lọc AI'}
         onPress={() => { useStationFilterStore.getState().applyPreset(); router.setParams({ preset: undefined, q: keyword }); }} />}
       {resource.status === 'ready' ? <>
-        <ThemedText type="subtitle">{resource.data.total_elements} trạm phù hợp</ThemedText>
-        {resource.data.content.length === 0 && <ThemedText>{DRIVER_COPY.emptyStations}</ThemedText>}
-        {resource.data.content.map((station) => <StationCard key={station.id} station={station} />)}
+        <SectionHeader title={`${resource.data.total_elements} trạm phù hợp`} description={keyword || undefined} />
+        {resource.data.content.length === 0 && <DriverEmpty icon="search-outline" message={DRIVER_COPY.emptyStations} />}
+        {resource.data.content.map((station) => <StationResult key={station.id} station={station} />)}
         <DriverPagination page={page} totalPages={resource.data.total_pages} onChange={setPage} />
       </> : <DriverResults status={resource.status} retry={retry} />}
       <StationFilterSheet visible={showFilters} filters={draftFilters} onChange={setDraftFilters}
@@ -85,6 +90,6 @@ function StationSearch({ initialKeyword, preset }: { initialKeyword: string; pre
 }
 
 const styles = StyleSheet.create({
-  actions: { flexDirection: 'row', gap: spacing.sm },
-  grow: { flex: 1 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  grow: { flexBasis: 120, flexGrow: 1 },
 });

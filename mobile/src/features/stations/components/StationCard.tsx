@@ -1,86 +1,112 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useRouter } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
-import { Colors } from '@/constants/theme';
+import { Colors, Tones } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { BaseButton } from '@/src/components/base/BaseButton';
+import { IconButton } from '@/src/components/base/IconButton';
+import { StatusBadge } from '@/src/components/base/StatusBadge';
 import { DriverCard } from '@/src/components/layout/DriverScreen';
-import { DRIVER_COPY } from '@/src/constants/driverCopy';
-import { radius, sizing, spacing, typography } from '@/src/constants/theme';
+import { DRIVER_COPY as copy } from '@/src/constants/driverCopy';
+import { radius, sizing, spacing } from '@/src/constants/theme';
 import type { Station } from '../types/stations';
-import { hasStationCoordinates, openStationDirections } from '../utils/stationLocation';
 import { formatStationPrice } from '../utils/stationPrice';
 
+const km = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
+
 export function stationPrice(station: Station) {
-  return station.price_per_kwh == null ? DRIVER_COPY.unknownPrice : formatStationPrice(station.price_per_kwh);
+  return station.price_per_kwh != null && Number.isFinite(station.price_per_kwh)
+    ? formatStationPrice(station.price_per_kwh) : copy.unknownPrice;
 }
 
-export function StationCard({ station, onRemove }: { station: Station; onRemove?: () => void }) {
-  const router = useRouter();
+function statusLabel(status: string) {
+  return Object.hasOwn(copy.stationStatuses, status)
+    ? copy.stationStatuses[status as keyof typeof copy.stationStatuses] : copy.unknownStatus;
+}
+
+export function StationSummary({ station, hero, preview, distance }: {
+  station: Station; hero?: boolean; preview?: boolean; distance?: number;
+}) {
+  const mode = useColorScheme();
+  const tones = Tones[mode];
+  const secondary = Colors[mode].textSecondary;
+  const status = station.status;
+  const label = statusLabel(status);
+  return <View style={styles.summary}>
+    <View style={styles.line}>
+      <Ionicons name="flash" size={hero ? 26 : 18} color={tones.energy.foreground} />
+      <ThemedText type={hero ? 'sectionTitle' : 'cardTitle'} accessibilityRole={hero ? 'header' : undefined}
+        numberOfLines={preview ? 2 : undefined} style={styles.grow}>{station.name}</ThemedText>
+    </View>
+    <View style={styles.line}>
+      <Ionicons name="location-outline" color={secondary} size={16} />
+      <ThemedText type="caption" numberOfLines={preview ? 1 : undefined}
+        style={[styles.grow, { color: secondary }]}>{station.address}</ThemedText>
+    </View>
+    <View style={styles.wrap}>
+      <StatusBadge compact label={label} tone={status === 'open' ? 'success' : status === 'maintenance'
+        ? 'warning' : status === 'closed' || status === 'temporarily_closed' ? 'danger' : 'neutral'} />
+      <ThemedText type={hero ? 'metric' : 'bodyStrong'} style={{ color: tones.energy.foreground, maxWidth: '100%' }}>
+        {stationPrice(station)}
+      </ThemedText>
+      {!hero && !preview && Number.isFinite(station.max_power_kw) &&
+        <ThemedText type="label">Tối đa {station.max_power_kw} kW</ThemedText>}
+      {!hero && !preview && station.is_24_7 && <StatusBadge compact label="24/7" icon="time-outline" tone="info" />}
+      {distance != null && Number.isFinite(distance) && <ThemedText type="caption" style={{ color: tones.info.foreground }}>
+        {km.format(distance)} km · Đường chim bay từ vị trí của bạn
+      </ThemedText>}
+    </View>
+  </View>;
+}
+
+export function FavoriteButton({ saved, name, busy, loading, onPress }: {
+  saved: boolean; name: string; busy?: boolean; loading?: boolean; onPress: () => void;
+}) {
+  return <IconButton icon={saved ? 'heart' : 'heart-outline'} tone={saved ? 'danger' : 'neutral'}
+    accessibilityLabel={(saved ? 'Bỏ yêu thích ' : 'Thêm vào yêu thích ') + name}
+    selected={saved} showCheck={false} disabled={busy} loading={loading} onPress={onPress} />;
+}
+
+type CardProps = { station: Station; onDetail: () => void } & (
+  | { variant: 'compact'; distance?: number }
+  | { variant: 'preview'; distance?: never }
+  | { variant?: 'default'; onDirections?: () => void }
+  | { variant: 'favorite'; onDirections?: () => void; onRemove: () => void; busy?: boolean; loading?: boolean }
+);
+
+export function StationCard(props: CardProps) {
   const colors = Colors[useColorScheme()];
-  const open = station.status === 'open';
-  const maintenance = station.status === 'maintenance';
-  const status = Object.entries(DRIVER_COPY.stationStatuses).find(([key]) => key === station.status)?.[1];
-  const badgeBg = open ? colors.success : colors.subtle;
-  const badgeFg = open ? colors.tint : maintenance ? colors.warning : colors.icon;
-
-  return (
-    <DriverCard>
-      <View style={styles.heading}>
-        <View style={[styles.icon, { backgroundColor: colors.subtle }]}>
-          <Ionicons name="flash" color={colors.tint} size={sizing.icon} />
-        </View>
-        <View style={styles.grow}>
-          <ThemedText type="subtitle">{station.name}</ThemedText>
-          <ThemedText style={{ color: colors.icon }} numberOfLines={2}>{station.address}</ThemedText>
-        </View>
+  const { station, onDetail } = props;
+  const detail = 'Xem chi tiết ' + station.name;
+  if (props.variant === 'compact' || props.variant === 'preview') {
+    return <Pressable accessibilityRole="button" accessibilityLabel={[detail, station.address, statusLabel(station.status), stationPrice(station),
+      props.distance != null && Number.isFinite(props.distance) && km.format(props.distance) + ' km đường chim bay từ vị trí của bạn',
+      props.variant === 'compact' && Number.isFinite(station.max_power_kw) && 'Tối đa ' + station.max_power_kw + ' kW',
+      props.variant === 'compact' && station.is_24_7 && '24/7'].filter(Boolean).join(', ')}
+      onPress={onDetail} style={({ pressed }) => [styles.link, { backgroundColor: pressed ? colors.pressedSurface : colors.surface }]}>
+      <View style={styles.grow}>
+        <StationSummary station={station} preview={props.variant === 'preview'} distance={props.distance} />
       </View>
-
-      <View style={[styles.metrics, { backgroundColor: colors.subtle }]}>
-        <View style={[styles.statusBadge, { backgroundColor: badgeBg }]}>
-          <View style={[styles.dot, { backgroundColor: badgeFg }]} />
-          <ThemedText style={[styles.badgeText, { color: badgeFg }]}>
-            {status ?? DRIVER_COPY.unknownStatus}
-          </ThemedText>
-        </View>
-        <ThemedText type="defaultSemiBold">{stationPrice(station)}</ThemedText>
-      </View>
-
-      <View style={styles.actions}>
-        <BaseButton label="Chi tiết" icon="information-circle-outline" secondary style={styles.grow}
-          onPress={() => router.push({ pathname: '/stations/[id]', params: { id: station.id } })} />
-        {hasStationCoordinates(station) && <BaseButton label="Chỉ đường" icon="navigate-outline" style={styles.grow}
-          onPress={() => openStationDirections(station)} />}
-      </View>
-      {onRemove && <BaseButton label="Bỏ yêu thích" icon="heart-dislike-outline" destructive onPress={onRemove} />}
-    </DriverCard>
-  );
+      <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+    </Pressable>;
+  }
+  return <DriverCard density="compact" variant="flat">
+    <StationSummary station={station} />
+    <View style={styles.wrap}>
+      {props.onDirections && <BaseButton label="Chỉ đường" variant="primary" size="sm" icon="navigate-outline"
+        style={styles.action} onPress={props.onDirections} />}
+      <IconButton icon="information-circle-outline" variant="soft" tone="info" accessibilityLabel={detail} onPress={onDetail} />
+      {props.variant === 'favorite' && <FavoriteButton saved name={station.name} busy={props.busy} loading={props.loading} onPress={props.onRemove} />}
+    </View>
+  </DriverCard>;
 }
 
 const styles = StyleSheet.create({
-  heading: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
-  icon: { width: 42, height: 42, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center' },
-  grow: { flex: 1, gap: 2 },
-  metrics: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.control,
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
-  statusBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: 4,
-  },
-  dot: { width: 7, height: 7, borderRadius: radius.pill },
-  badgeText: { fontSize: typography.caption, fontFamily: 'Inter_600SemiBold' },
-  actions: { flexDirection: 'row', gap: spacing.sm },
+  summary: { gap: spacing.sm },
+  line: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xs },
+  grow: { flex: 1, minWidth: 0 },
+  action: { flexGrow: 1, flexBasis: 124 },
+  wrap: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
+  link: { minHeight: sizing.touch, padding: spacing.md, flexDirection: 'row', alignItems: 'center',
+    gap: spacing.xs, borderRadius: radius.card },
 });

@@ -38,6 +38,8 @@ const latMax = (r: Region) => Math.min(90, r.latitude + r.latitudeDelta / 2);
 const west = (r: Region) => wrap(r.longitude - r.longitudeDelta / 2);
 const east = (r: Region) => wrap(r.longitude + r.longitudeDelta / 2);
 const empty: Station[] = [];
+const epsilon = 1e-9;
+let fetchSequence = 0;
 
 export { distanceKm };
 
@@ -48,20 +50,24 @@ export function isTooWide(region: Region) {
 }
 
 export function bufferedCoverage(region: Region): Region {
-  const padded = { ...region, latitudeDelta: region.latitudeDelta * (1 + COVERAGE_BUFFER * 2),
-    longitudeDelta: region.longitudeDelta * (1 + COVERAGE_BUFFER * 2) };
-  return isTooWide(padded) ? region : padded;
+  // Keep a smaller margin near the 50 km limit instead of falling back to zero buffer.
+  for (const margin of [COVERAGE_BUFFER, COVERAGE_BUFFER / 2, COVERAGE_BUFFER / 4, COVERAGE_BUFFER / 8]) {
+    const padded = { ...region, latitudeDelta: region.latitudeDelta * (1 + margin * 2),
+      longitudeDelta: region.longitudeDelta * (1 + margin * 2) };
+    if (!isTooWide(padded)) return padded;
+  }
+  return region;
 }
 
 export function covers(coverage: Region, region: Region) {
-  return latMin(coverage) <= latMin(region) && latMax(coverage) >= latMax(region)
-    && Math.abs(wrap(region.longitude - coverage.longitude)) + region.longitudeDelta / 2 <= coverage.longitudeDelta / 2;
+  return latMin(coverage) <= latMin(region) + epsilon && latMax(coverage) + epsilon >= latMax(region)
+    && Math.abs(wrap(region.longitude - coverage.longitude)) + region.longitudeDelta / 2 <= coverage.longitudeDelta / 2 + epsilon;
 }
 
 export function visibleStations(stations: Station[], region: Region) {
   return stations.filter((station) => hasStationCoordinates(station)
-    && station.lat >= latMin(region) && station.lat <= latMax(region)
-    && Math.abs(wrap(station.lng - region.longitude)) <= region.longitudeDelta / 2);
+    && station.lat >= latMin(region) - epsilon && station.lat <= latMax(region) + epsilon
+    && Math.abs(wrap(station.lng - region.longitude)) <= region.longitudeDelta / 2 + epsilon);
 }
 
 function searchFilters(filters: DiscoveryFilters) {
@@ -70,6 +76,20 @@ function searchFilters(filters: DiscoveryFilters) {
   if (filters.maintenance) statuses.push('maintenance');
   return { statuses, always_open: filters.always || undefined,
     vehicle_categories: [...filters.vehicles].sort(), power_categories: [...filters.powers].sort() };
+}
+
+function keyFor(filtersKey: string, coverage: Region) {
+  return [prefix, filtersKey, coverage] as const;
+}
+
+export function freshCoverage(cache: QueryClient, coverage: Region, filters: DiscoveryFilters) {
+  const state = cache.getQueryState(keyFor(JSON.stringify(searchFilters(filters)), coverage));
+  return !!state && state.status === 'success' && !state.isInvalidated && Date.now() - state.dataUpdatedAt < freshMs;
+}
+
+export function needsRefresh(cache: QueryClient, coverage: Region, filters: DiscoveryFilters) {
+  const state = cache.getQueryState(keyFor(JSON.stringify(searchFilters(filters)), coverage));
+  return state?.status === 'success' && state.fetchStatus === 'idle' && !freshCoverage(cache, coverage, filters);
 }
 
 function latestStations(cache: QueryClient, filtersKey: string) {
@@ -81,7 +101,7 @@ function latestStations(cache: QueryClient, filtersKey: string) {
 export function chooseCoverage(cache: QueryClient, region: Region, filters: DiscoveryFilters): Region {
   const filtersKey = JSON.stringify(searchFilters(filters));
   const recent = cache.getQueryCache().findAll({ queryKey: [prefix, filtersKey] })
-    .filter(({ state }) => state.data !== undefined && Date.now() - state.dataUpdatedAt < freshMs)
+    .filter(({ state }) => state.status === 'success' && !state.isInvalidated && state.data !== undefined && Date.now() - state.dataUpdatedAt < freshMs)
     .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt);
   for (const entry of recent) {
     const bound = regionSchema.safeParse(entry.queryKey[2]);
@@ -90,42 +110,80 @@ export function chooseCoverage(cache: QueryClient, region: Region, filters: Disc
   return bufferedCoverage(region);
 }
 
-export function useViewportStations({ region, coverage, filters }: DiscoveryScope) {
+async function loadCoverage(signal: AbortSignal, coverage: Region, criteria: ReturnType<typeof searchFilters>) {
+  const stations = new Map<string, Station>();
+  const dev = typeof __DEV__ !== 'undefined' && __DEV__;
+  const fetchId = ++fetchSequence;
+  let pages = 1;
+  const ids = new Set<string>();
+  let received = 0;
+  let valid = 0;
+  let total: number | undefined;
+  try {
+    for (let page = 0; page < pages; page++) {
+      if (signal.aborted) throw signal.reason;
+      const result = await stationService.list(signal, { page, size: 100 }, {
+        south: latMin(coverage), north: latMax(coverage), west: west(coverage), east: east(coverage), ...criteria,
+      });
+      // A transport can complete after its observer moved on. Never continue to the next page.
+      if (signal.aborted) throw signal.reason;
+      if (!Number.isInteger(result.total_pages) || result.total_pages < 0 ||
+          (result.page != null && result.page !== page) ||
+          (page > 0 && (pages !== result.total_pages || total !== result.total_elements)) ||
+          (!result.content.length && result.total_pages > 0)) {
+        throw new Error('Incomplete station page');
+      }
+      pages = result.total_pages;
+      total = result.total_elements;
+      received += result.content.length;
+      for (const station of result.content) {
+        if (typeof station.id !== 'string' || !station.id.trim()) continue;
+        ids.add(station.id);
+        if (!hasStationCoordinates(station)) continue;
+        valid++;
+        stations.set(station.id, station);
+      }
+    }
+    if ((pages === 0 && received > 0) || (total != null && ids.size !== total)) {
+      throw new Error('Incomplete station coverage');
+    }
+    const rows = [...stations.values()];
+    if (dev) console.info('[Discovery] complete', { fetchId, pages, total, received, valid, unique: rows.length,
+      samePosition: rows.length - new Set(rows.map(s => s.lat + ',' + s.lng)).size });
+    return rows;
+  } catch (error) {
+    if (dev) console.info('[Discovery] stopped', { fetchId, canceled: signal.aborted, received, valid, total,
+      incomplete: error instanceof Error && error.message.startsWith('Incomplete station') });
+    throw error;
+  }
+}
+
+export function useViewportStations({ region, coverage, filters }: DiscoveryScope, active = true) {
   const cache = useQueryClient();
   const criteria = searchFilters(filters);
   const filtersKey = JSON.stringify(criteria);
   const [last, setLast] = useState<{ filtersKey: string; stations: Station[] }>();
   const tooWide = isTooWide(region);
-  const ready = !tooWide && covers(coverage, region);
+  const ready = active && !tooWide && !isTooWide(coverage) && covers(coverage, region);
   const query = useQuery<Station[]>({
-    queryKey: [prefix, filtersKey, coverage] as const,
-    enabled: !tooWide && !isTooWide(coverage),
+    queryKey: keyFor(filtersKey, coverage),
+    enabled: ready,
     staleTime: freshMs,
     gcTime: cacheMs,
     placeholderData: (previous, previousQuery) => {
       if (previousQuery?.queryKey[1] === filtersKey) return previous;
       return latestStations(cache, filtersKey);
     },
-    queryFn: async ({ signal }) => {
-      const stations = new Map<string, Station>();
-      let pages = 1;
-      for (let page = 0; page < pages; page++) {
-        const result = await stationService.list(signal, { page, size: 100 }, {
-          south: latMin(coverage), north: latMax(coverage), west: west(coverage), east: east(coverage), ...criteria,
-        });
-        pages = result.total_pages;
-        for (const station of result.content) stations.set(station.id, station);
-      }
-      return [...stations.values()];
-    },
+    queryFn: ({ signal }) => loadCoverage(signal, coverage, criteria),
   });
+  // A recently revisited area may be older than an unrelated cached response.
+  // Keep the last displayed complete set across placeholder -> failure transitions.
   if (query.data && !query.isPlaceholderData && (last?.stations !== query.data || last.filtersKey !== filtersKey)) {
     setLast({ filtersKey, stations: query.data });
   }
-  // Only complete results from the same applied filters may appear while the next area loads.
   const previous = query.data ?? (last?.filtersKey === filtersKey ? last.stations : undefined)
     ?? (query.isError ? latestStations(cache, filtersKey) : undefined);
-  const stations = previous ?? empty;
+  const stations = active ? previous ?? empty : empty;
   const visible = useMemo(() => visibleStations(stations, region), [stations, region]);
-  return { ...query, tooWide, ready: ready && !query.isPlaceholderData, stations, visible, hasLoaded: previous !== undefined };
+  return { ...query, tooWide, ready: ready && query.isSuccess && !query.isPlaceholderData && !query.isFetching, stations, visible, hasLoaded: previous !== undefined };
 }

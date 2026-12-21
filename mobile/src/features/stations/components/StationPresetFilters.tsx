@@ -1,3 +1,5 @@
+import { SectionHeader } from '@/src/components/base/SectionHeader';
+import { spacing } from '@/src/constants/theme';
 import { Alert, View } from 'react-native';
 import { BaseButton } from '@/src/components/base/BaseButton';
 import { BaseInput } from '@/src/components/base/BaseInput';
@@ -38,27 +40,27 @@ export function StationPresetFilters({ criteria, onApply }: {
     onApply(next.data);
     setEditing(false);
   }
-  return <DriverCard tone="subtle">
-    <ThemedText type="defaultSemiBold">Bộ lọc từ AI</ThemedText>
+  return <DriverCard tone="ai" variant="soft">
+    <SectionHeader title="Bộ lọc từ AI" icon="sparkles-outline" />
     {criteria.area && <ThemedText>Khu vực: {criteria.area}</ThemedText>}
     {criteria.radius_km != null && <ThemedText>Bán kính: {criteria.radius_km} km</ThemedText>}
-    {!editing ? <BaseButton label="Chỉnh điều kiện tìm kiếm" secondary onPress={open} /> : <View>
-      <BaseInput label="Khu vực trong địa chỉ" value={fields.area} onChangeText={(area) => setFields({ ...fields, area })} maxLength={200} />
+    {!editing ? <BaseButton label="Chỉnh điều kiện tìm kiếm" variant="outline" size="sm" onPress={open} /> : <View style={{ gap: spacing.sm }}>
+      <BaseInput density="compact" label="Khu vực trong địa chỉ" value={fields.area} onChangeText={(area) => setFields({ ...fields, area })} maxLength={200} />
       {numeric.filter(([key]) => key !== 'radius_km' || criteria.latitude != null).map(([key, label]) =>
-        <BaseInput key={key} label={label} keyboardType="decimal-pad" value={fields[key]}
+        <BaseInput density="compact" key={key} label={label} keyboardType="decimal-pad" value={fields[key]}
           onChangeText={(value) => setFields({ ...fields, [key]: value })} />)}
-      <BaseButton label="Áp dụng" onPress={apply} />
-      <BaseButton label="Hủy" secondary onPress={() => setEditing(false)} />
+      <BaseButton variant="primary" label="Áp dụng" onPress={apply} />
+      <BaseButton label="Hủy" variant="outline" size="sm" onPress={() => setEditing(false)} />
     </View>}
-    {criteria.operator_ids?.length ? <BaseButton secondary label="Bỏ điều kiện đơn vị vận hành"
+    {criteria.operator_ids?.length ? <BaseButton variant="outline" size="sm" label="Bỏ điều kiện đơn vị vận hành"
       onPress={() => onApply({ ...criteria, operator_ids: undefined })} /> : null}
-    {criteria.brand_ids?.length ? <BaseButton secondary label="Bỏ điều kiện hãng xe"
+    {criteria.brand_ids?.length ? <BaseButton variant="outline" size="sm" label="Bỏ điều kiện hãng xe"
       onPress={() => onApply({ ...criteria, brand_ids: undefined })} /> : null}
-    {criteria.connector_type_ids?.length ? <BaseButton secondary label="Bỏ điều kiện chuẩn cổng"
+    {criteria.connector_type_ids?.length ? <BaseButton variant="outline" size="sm" label="Bỏ điều kiện chuẩn cổng"
       onPress={() => onApply({ ...criteria, connector_type_ids: undefined })} /> : null}
-    {criteria.statuses?.length ? <BaseButton secondary label="Bỏ điều kiện trạng thái trạm"
+    {criteria.statuses?.length ? <BaseButton variant="outline" size="sm" label="Bỏ điều kiện trạng thái trạm"
       onPress={() => onApply({ ...criteria, statuses: undefined })} /> : null}
-    {criteria.available_connector_only && <BaseButton secondary label="Hiện cả trạm có cổng đang bận"
+    {criteria.available_connector_only && <BaseButton variant="outline" size="sm" label="Hiện cả trạm có cổng đang bận"
       onPress={() => onApply({ ...criteria, available_connector_only: false })} />}
   </DriverCard>;
 }

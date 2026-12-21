@@ -22,7 +22,7 @@ const hooks = {
 };
 const stubs = {
   'react/jsx-runtime': require('react/jsx-runtime'),
-  'react-native': { StyleSheet: { create: styles => styles }, View: 'View', ScrollView: 'ScrollView', RefreshControl: 'RefreshControl' },
+  'react-native': { Platform: { OS:'android' }, KeyboardAvoidingView:'KeyboardAvoidingView', useWindowDimensions: () => ({ width:360,fontScale:1 }), StyleSheet: { create: styles => styles }, View: 'View', ScrollView: 'ScrollView', RefreshControl: 'RefreshControl' },
   '@/constants/theme': { Colors: { dark: { background: '#111', icon: '#aaa' } } },
 };
 function load(file, overrides = {}) {
@@ -116,7 +116,8 @@ test('payment retains invalid order, loading, error, QR, cancellation and succes
   const pending = render({ query: { data: { ...order, status: 'PENDING' } } });
   assert.equal(find(pending, 'VietQr').props.payload, 'sample');
   const cancelled = render({ query: { data: { ...order, status: 'CANCELLED' } } });
-  assert.ok(tree(cancelled).some(n => n.props.children === 'Đã hủy'));
+  const { PaymentBadge } = load('features/membership/components/PaymentBadge.tsx', stackStubs);
+  assert.equal(PaymentBadge(find(cancelled,'PaymentBadge').props).props.label,'Đã hủy');
   const success = render({ title: 'Thanh toán thành công!',
     query: { data: { ...order, status: 'PAID', fulfilled_at: order.expires_at } } });
   assert.ok(tree(success).some(n => n.props.label === 'Tiếp tục sử dụng'));
@@ -134,6 +135,14 @@ for (const [feature, name, data, title, description] of [
       assert.equal(result.props.status,status);
       assert.equal(result.props.retry,retry);
     }
+    if (data.station) {
+      const root = render({ resource: { status:'ready', data } });
+      const hero = find(root, 'StationSummary');
+      assert.ok(hero.props.hero);
+      assert.equal(hero.props.station.name, title);
+      assert.equal(hero.props.station.address, description);
+      return;
+    }
     const ready = render({ resource: { status:'ready', data }, title });
     assert.ok(tree(ready).some(n => n.props.children === description));
   });
@@ -146,7 +155,7 @@ test('vehicle section and add/edit form headings remain visible', () => {
       react: { ...hooks, useState: initial => [++index === 2 ? form : initial] },
       '../hooks/useVehicles': { useVehicles: () => ({data:{vehicles:[],options:[]}}) },
     });
-    assert.ok(tree(VehiclesScreen()).some(n => n.props.type === 'subtitle' && n.props.children === heading));
+    assert.ok(tree(VehiclesScreen()).some(n => n.type === 'SectionHeader' && n.props.title === heading));
   }
 });
 
@@ -207,9 +216,18 @@ for (const [feature, name, body] of [
 ]) {
   test(name + ' uses the intended layout and scrollable content', () => {
     let element = load(`features/${feature}/screens/${name}.tsx`)[name]();
+    if (name === 'StationChatScreen') {
+      assert.deepEqual(element.props.edges, ['top','left','right']);
+      const keyboard = find(element, 'KeyboardAvoidingView');
+      const scroll = find(keyboard, 'ScrollView');
+      assert.equal(scroll.props.keyboardShouldPersistTaps, 'handled');
+      assert.equal(find(scroll, body), undefined);
+      assert.ok(find(children(keyboard).at(-1),body).props.multiline);
+      return;
+    }
     if (element.type !== layout.DriverScreen) element = element.type(element.props);
     assert.equal(element.type, layout.DriverScreen);
-    const fixed = name !== 'StationChatScreen';
+    const fixed = true;
     assert.equal(!!element.props.fixedHeader, fixed);
     assert.equal(!!element.props.tabScreen, fixed);
     const root = layout.DriverScreen(element.props);

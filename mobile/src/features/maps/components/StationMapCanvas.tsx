@@ -8,6 +8,7 @@ export interface StationMapCanvasProps {
   location?: MapPoint;
   initialRegion?: MapRegion;
   cameraTarget?: MapRegion;
+  onRegionStart?: () => void;
   onRegionComplete?: (region: MapRegion) => void;
   onSelect: (id: string) => void;
 }

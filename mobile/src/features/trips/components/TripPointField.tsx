@@ -1,3 +1,7 @@
+import { StyleSheet, View } from 'react-native';
+import { Colors } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
+import { spacing } from '@/src/constants/theme';
 import { useEffect, useRef, useState } from 'react';
 import { ThemedText } from '@/components/themed-text';
 import { BaseButton } from '@/src/components/base/BaseButton';
@@ -13,6 +17,7 @@ export function TripPointField({ label, point, onChange, allowGps = false }: {
   onChange: (point: TripPoint) => void;
   allowGps?: boolean;
 }) {
+  const colors = Colors[useColorScheme()];
   const { locate, locationError } = useCurrentPosition();
   const [pending, setPending] = useState<'address' | 'gps'>();
   const [error, setError] = useState('');
@@ -53,21 +58,29 @@ export function TripPointField({ label, point, onChange, allowGps = false }: {
   const message = error || (showGpsError ? locationError : '');
   return (
     <>
-      <BaseInput label={label} placeholder={TRIP_COPY.placeholder} icon="location-outline" value={point.input}
+      <BaseInput label={label} placeholder={TRIP_COPY.placeholder} icon={allowGps ? 'navigate-outline' : 'flag-outline'} errorText={message || undefined} value={point.input}
         maxLength={200} editable={!pending} returnKeyType="search" onSubmitEditing={() => void resolve('address')}
         onChangeText={(input) => {
           setError('');
           setShowGpsError(false);
           onChange({ input, coordinates: null });
         }} />
-      {!point.coordinates && <BaseButton label={pending === 'address' ? TRIP_COPY.finding : TRIP_COPY.confirmPoint}
-        secondary disabled={!!pending || !point.input.trim()} onPress={() => void resolve('address')} />}
-      {allowGps && <BaseButton label={pending === 'gps' ? TRIP_COPY.usingLocation : TRIP_COPY.locate}
-        icon="locate-outline" secondary disabled={!!pending} onPress={() => void resolve('gps')} />}
-      {point.coordinates && <ThemedText>
+      {(allowGps || !point.coordinates) && <View style={styles.actions}>
+        {allowGps && <BaseButton label={pending === 'gps' ? TRIP_COPY.usingLocation : 'Dùng GPS'}
+          icon="locate-outline" variant="soft" size="sm" style={styles.action} loading={pending === 'gps'}
+          disabled={!!pending} onPress={() => void resolve('gps')} />}
+        {!point.coordinates && <BaseButton label={pending === 'address' ? TRIP_COPY.finding : 'Tìm tọa độ'}
+          icon="search-outline" variant="outline" size="sm" style={styles.action} loading={pending === 'address'}
+          disabled={!!pending || !point.input.trim()} onPress={() => void resolve('address')} />}
+      </View>}
+      {point.coordinates && <ThemedText type="caption" style={{ color: colors.textSecondary }}>
         {point.coordinates.latitude.toFixed(6)}, {point.coordinates.longitude.toFixed(6)}
       </ThemedText>}
-      {!!message && <ThemedText accessibilityRole="alert">{message}</ThemedText>}
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  action: { flexGrow: 1, minWidth: 124 },
+});

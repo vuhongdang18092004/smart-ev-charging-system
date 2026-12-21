@@ -1,6 +1,6 @@
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import type { ComponentProps } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { ThemedText } from '@/components/themed-text';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -8,8 +8,11 @@ import { DRIVER_COPY } from '@/src/constants/driverCopy';
 import { radius, spacing } from '@/src/constants/theme';
 import { BaseButton } from './BaseButton';
 
-export function DriverEmpty({ message, icon }: {
-  message: string;
+export function DriverEmpty({ message, icon, title, description, action }: {
+  message?: string;
+  title?: string;
+  description?: string;
+  action?: ReactNode;
   icon: ComponentProps<typeof Ionicons>['name'];
 }) {
   const colors = Colors[useColorScheme()];
@@ -18,27 +21,32 @@ export function DriverEmpty({ message, icon }: {
       <View style={[styles.emptyIcon, { backgroundColor: colors.subtle }]} accessible={false}>
         <Ionicons name={icon} size={24} color={colors.tint} />
       </View>
-      <ThemedText accessibilityLiveRegion="polite" style={[styles.emptyText, { color: colors.icon }]}>
-        {message}
-      </ThemedText>
+      {!!title && <ThemedText type="cardTitle" style={styles.emptyText}>{title}</ThemedText>}
+      {!!(description || message) && <ThemedText accessibilityLiveRegion="polite" style={[styles.emptyText, { color: colors.icon }]}>
+        {description || message}
+      </ThemedText>}
+      {action}
     </View>
   );
 }
 
-export function DriverResults({ status, retry }: { status: 'loading' | 'error'; retry: () => void }) {
+export function DriverResults({ status, retry, message }: {
+  status: 'loading' | 'error'; retry?: () => void; message?: string;
+}) {
   const colors = Colors[useColorScheme()];
   if (status === 'loading') {
     return (
       <View style={styles.loading}>
-        <ActivityIndicator size="small" color={colors.tint} accessibilityLabel={DRIVER_COPY.loading} />
-        <ThemedText style={{ color: colors.icon }}>{DRIVER_COPY.loading}</ThemedText>
+        <ActivityIndicator size="small" color={colors.tint} accessibilityLabel={message ?? DRIVER_COPY.loading} />
+        <ThemedText style={{ color: colors.icon }}>{message ?? DRIVER_COPY.loading}</ThemedText>
       </View>
     );
   }
   return (
     <View style={[styles.errorBox, { backgroundColor: colors.dangerSurface, borderColor: colors.danger + '33' }]}>
-      <ThemedText accessibilityRole="alert" style={{ color: colors.danger }}>{DRIVER_COPY.error}</ThemedText>
-      <BaseButton label={DRIVER_COPY.retry} icon="refresh-outline" secondary onPress={retry} />
+      <Ionicons name="alert-circle-outline" size={20} color={colors.danger} accessible={false} />
+      <ThemedText accessibilityRole="alert" style={{ color: colors.danger }}>{message ?? DRIVER_COPY.error}</ThemedText>
+      {retry && <BaseButton label={DRIVER_COPY.retry} icon="refresh-outline" secondary onPress={retry} />}
     </View>
   );
 }

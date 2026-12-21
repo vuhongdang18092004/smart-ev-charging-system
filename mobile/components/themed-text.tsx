@@ -1,12 +1,12 @@
 import { StyleSheet, Text, type TextProps } from 'react-native';
 
-import { typography } from '@/src/constants/theme';
+import { textStyles, typography, type TextVariant } from '@/src/constants/theme';
 import { useThemeColor } from '@/hooks/use-theme-color';
 
 export type ThemedTextProps = TextProps & {
   lightColor?: string;
   darkColor?: string;
-  type?: 'default' | 'title' | 'defaultSemiBold' | 'subtitle' | 'link';
+  type?: 'default' | 'title' | 'defaultSemiBold' | 'subtitle' | 'link' | TextVariant;
 };
 
 export function ThemedText({
@@ -30,6 +30,7 @@ export function ThemedText({
         type === 'defaultSemiBold' ? styles.defaultSemiBold : undefined,
         type === 'subtitle' ? styles.subtitle : undefined,
         type === 'link' ? [styles.link, { color: linkColor }] : undefined,
+        Object.hasOwn(textStyles, type) && textStyles[type as TextVariant],
         style,
       ]}
       {...rest}

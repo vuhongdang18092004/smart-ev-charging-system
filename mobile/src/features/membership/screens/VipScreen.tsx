@@ -1,3 +1,5 @@
+import { MembershipOverview } from '../components/MembershipCard';
+import { StatusBadge } from '@/src/components/base/StatusBadge';
 import { formatVnd } from "@/src/lib/formatVnd";
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
@@ -41,16 +43,19 @@ export function VipScreen() {
 
   return <DriverScreen insetTop={false}>
     {!member.data || !plan.data ? <DriverResults status={member.isError || plan.isError ? 'error' : 'loading'}
-      retry={() => { void member.refetch(); void plan.refetch(); }} /> : <DriverCard>
-      <ThemedText type="subtitle">{formatVnd(plan.data.price_vnd)}</ThemedText>
-      <ThemedText>Cộng thêm {plan.data.bonus_quota} lượt gợi ý, hiệu lực {plan.data.duration_days} ngày.</ThemedText>
-      <ThemedText>Giữ nguyên lượt miễn phí. Gói VIP không tự động gia hạn.</ThemedText>
-      <ThemedText>Hiện còn {member.data.total_remaining} lượt gợi ý.</ThemedText>
-      {member.data.can_upgrade && <ThemedText>Dự kiến {member.data.free_remaining + plan.data.bonus_quota} lượt sau kích hoạt.</ThemedText>}
-      {!member.data.can_upgrade && <ThemedText>VIP đang có hiệu lực.</ThemedText>}
-      {error && <ThemedText accessibilityRole="alert">{error}</ThemedText>}
-      <BaseButton label={busy ? 'Đang tạo đơn…' : 'Nâng cấp VIP'} disabled={busy || !member.data.can_upgrade}
-        onPress={() => void upgrade()} />
-    </DriverCard>}
+      retry={() => { void member.refetch(); void plan.refetch(); }} /> : <>
+      <MembershipOverview member={member.data} />
+      <DriverCard variant="outlined">
+        <StatusBadge label="ChargeOps VIP" tone="vip" icon="diamond" />
+        <ThemedText type="metricLarge">{plan.data.price_vnd == null ? '—' : formatVnd(plan.data.price_vnd)}</ThemedText>
+        <ThemedText>{plan.data.bonus_quota != null && 'Thêm ' + plan.data.bonus_quota + ' lượt gợi ý. '}
+          {plan.data.duration_days != null && 'Hiệu lực ' + plan.data.duration_days + ' ngày.'}</ThemedText>
+        <ThemedText>Giữ nguyên lượt miễn phí. Gói VIP không tự động gia hạn.</ThemedText>
+        {member.data.can_upgrade && member.data.free_remaining != null && plan.data.bonus_quota != null && <ThemedText>Dự kiến {member.data.free_remaining + plan.data.bonus_quota} lượt sau kích hoạt.</ThemedText>}
+        {error && <ThemedText accessibilityRole="alert">{error}</ThemedText>}
+        <BaseButton variant="primary" loading={busy} icon="diamond-outline" label={busy ? 'Đang tạo đơn…' : 'Nâng cấp VIP'} disabled={busy || !member.data.can_upgrade}
+          onPress={() => void upgrade()} />
+      </DriverCard>
+    </>}
   </DriverScreen>;
 }

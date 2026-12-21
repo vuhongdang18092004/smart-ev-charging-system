@@ -1,13 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useEffect, useCallback, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StatusBadge } from '@/src/components/base/StatusBadge';
 import { ThemedText } from '@/components/themed-text';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { BaseButton } from '@/src/components/base/BaseButton';
 import { DriverCard } from '@/src/components/layout/DriverScreen';
-import { radius, spacing, typography } from '@/src/constants/theme';
 import { QUERY, formatDate } from '@/src/features/membership/constants';
 import { useMembership } from '@/src/features/membership/hooks';
 import { createDevLogger } from '@/src/lib/logging/devLogger';
@@ -65,25 +64,17 @@ function TripRecommendationSession({ draft }: { draft: TripDraft }) {
 
   return (
     <DriverCard>
-      {membership.data && (
-        <View style={[styles.quotaPill, { backgroundColor: colors.subtle }]}>
-          <ThemedText style={[styles.quotaText, { color: colors.tint }]}>
-            {`Còn ${membership.data.total_remaining} lượt gợi ý`}
-          </ThemedText>
-        </View>
+      {membership.data?.total_remaining != null && (
+        <StatusBadge icon="flash-outline" tone="energy" label={`Còn ${membership.data.total_remaining} lượt gợi ý`} />
       )}
       {(membership.data?.total_remaining === 0 || (quotaRejected && (!membership.data || membership.isError))) && <>
         <ThemedText accessibilityRole="alert" style={{ color: colors.danger }}>Bạn đã hết lượt gợi ý.</ThemedText>
-        {membership.data && <ThemedText style={{ color: colors.icon }}>{`Lượt miễn phí được đặt lại vào ${formatDate(membership.data.next_reset_at)}`}</ThemedText>}
+        {!!membership.data?.next_reset_at && Number.isFinite(Date.parse(membership.data.next_reset_at)) && <ThemedText style={{ color: colors.icon }}>{`Lượt miễn phí được đặt lại vào ${formatDate(membership.data.next_reset_at)}`}</ThemedText>}
         {membership.data?.can_upgrade && <BaseButton secondary label="Nâng cấp VIP" icon="sparkles-outline" onPress={() => router.push('/vip')} />}
       </>}
-      <BaseButton label={mutation.isPending ? copy.calculating : copy.suggest} icon="flash" disabled={mutation.isPending} onPress={suggest} />
+      <BaseButton variant="primary" size="lg" loading={mutation.isPending}
+        label={mutation.isPending ? copy.calculating : copy.suggest} icon="flash" disabled={mutation.isPending} onPress={suggest} />
       {!!error && <ThemedText accessibilityRole="alert" style={{ color: colors.danger }}>{error}</ThemedText>}
     </DriverCard>
   );
 }
-
-const styles = StyleSheet.create({
-  quotaPill: { alignSelf: 'flex-start', borderRadius: radius.pill, paddingHorizontal: spacing.md, paddingVertical: spacing.xs },
-  quotaText: { fontSize: typography.caption, fontFamily: 'Inter_700Bold' },
-});

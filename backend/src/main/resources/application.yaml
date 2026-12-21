@@ -80,3 +80,11 @@ app:
 
 vietmap:
   api-key: ${VIETMAP_DEFAULT_API_KEY:}
+
+# Gemini Station Chat upstream client
+gemini:
+  connect-timeout-ms: ${GEMINI_CONNECT_TIMEOUT_MS:3000}
+  read-timeout-ms: ${GEMINI_READ_TIMEOUT_MS:20000}
+  max-retries: ${GEMINI_MAX_RETRIES:2}
+  retry-max-duration-ms: ${GEMINI_RETRY_MAX_DURATION_MS:30000}
+  retry-base-delay-ms: ${GEMINI_RETRY_BASE_DELAY_MS:300}

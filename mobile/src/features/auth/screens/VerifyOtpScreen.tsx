@@ -1,14 +1,13 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ThemedText } from '@/components/themed-text';
 import { BaseButton } from '@/src/components/base/BaseButton';
-import { BaseInput } from '@/src/components/base/BaseInput';
+import { AuthField, invalidEmail, passwordHint } from '../components/AuthField';
+import { StatusBadge } from '@/src/components/base/StatusBadge';
 import { KeyboardAwareScreen } from '@/src/components/layout/KeyboardAwareScreen';
 import { AUTH_COPY } from '@/src/constants/authCopy';
 import { authErrorMessage } from '@/src/lib/api/apiError';
-import { AuthHeading } from '../components/AuthHeading';
+import { AuthAlert, AuthHeading } from '../components/AuthHeading';
 import { OtpInput } from '../components/OtpInput';
-import { DriverCard } from '@/src/components/layout/DriverScreen';
 import { useAuthForm } from '../hooks/useAuthForm';
 import { useChallengeClock } from '../hooks/useChallengeClock';
 import { emailSchema, resetSchema, verificationSchema } from '../schemas/authSchemas';
@@ -63,23 +62,25 @@ export function VerifyOtpScreen() {
   return (
     <KeyboardAwareScreen>
       <AuthHeading title={isReset ? AUTH_COPY.reset : AUTH_COPY.verify}
-        description="Nhập mã xác thực gồm 6 chữ số từ email của bạn." icon="shield-checkmark-outline" />
-      <BaseInput label={AUTH_COPY.email} value={email} onChangeText={setEmail} editable={ready && !busy}
+        description={isReset ? AUTH_COPY.sent + ' Nhập mã 6 chữ số để đặt lại mật khẩu.' : 'Nhập mã 6 chữ số trong email của bạn.'} icon="mail-open-outline" />
+      <AuthField attempted={!!error} schema={emailSchema.shape.email} invalid={invalidEmail} icon="mail-outline"
+        label={AUTH_COPY.email} value={email} onChangeText={setEmail} editable={ready && !busy}
         keyboardType="email-address" autoCapitalize="none" autoCorrect={false} maxLength={255} />
-      <DriverCard><OtpInput value={code} onChange={setCode} editable={ready && !busy} /></DriverCard>
-      {isReset && <BaseInput label={AUTH_COPY.newPassword} value={password} onChangeText={setPassword}
+      <OtpInput value={code} onChange={setCode} editable={ready && !busy} />
+      {isReset && <AuthField disabled={busy} attempted={!!error} schema={resetSchema.shape.password} invalid={passwordHint} helperText={passwordHint}
+        icon="lock-closed-outline" label={AUTH_COPY.newPassword} value={password} onChangeText={setPassword}
         autoComplete="new-password" secureTextEntry maxLength={72} />}
-      {!!challenge?.sentAt && matchesChallenge && <ThemedText>{expiresIn ? AUTH_COPY.expiresIn(expiresIn) : AUTH_COPY.codeExpired}</ThemedText>}
-      {isReset && <BaseInput label="Xác nhận mật khẩu mới" icon="lock-closed-outline" value={confirmation}
+      {!!challenge?.sentAt && matchesChallenge && <StatusBadge icon="time-outline" tone={expiresIn ? "info" : "warning"}
+        label={expiresIn ? AUTH_COPY.expiresIn(expiresIn) : AUTH_COPY.codeExpired} />}
+      {isReset && <AuthField disabled={busy} errorText={confirmation && confirmation !== password ? 'Mật khẩu xác nhận chưa khớp.' : undefined}
+        label="Xác nhận mật khẩu mới" icon="lock-closed-outline" value={confirmation}
         onChangeText={setConfirmation} autoComplete="new-password" secureTextEntry maxLength={72} />}
-      {isReset && confirmation.length > 0 && confirmation !== password &&
-        <ThemedText accessibilityRole="alert">Mật khẩu xác nhận chưa khớp.</ThemedText>}
-      {(error || loadError) && <ThemedText accessibilityRole="alert">{error || loadError}</ThemedText>}
-      <BaseButton label={busy ? AUTH_COPY.submitting : isReset ? AUTH_COPY.reset : AUTH_COPY.verify}
+      {(error || loadError) && <AuthAlert message={error || loadError} />}
+      <BaseButton variant="primary" loading={busy} label={busy ? AUTH_COPY.submitting : isReset ? AUTH_COPY.reset : AUTH_COPY.verify}
         icon="checkmark" disabled={busy || !ready || code.length !== 6 || (isReset && (!confirmation || confirmation !== password))} onPress={() => void submit(verify)} />
-      <BaseButton secondary label={resendIn ? AUTH_COPY.resendWait(resendIn) : AUTH_COPY.resend}
+      <BaseButton variant="outline" icon="refresh" label={resendIn ? AUTH_COPY.resendWait(resendIn) : AUTH_COPY.resend}
         disabled={busy || !ready || resendIn > 0} onPress={() => void submit(resend)} />
-      <BaseButton secondary disabled={busy} label={AUTH_COPY.back} onPress={() => router.replace('/login')} />
+      <BaseButton variant="ghost" disabled={busy} label={AUTH_COPY.back} onPress={() => router.replace('/login')} />
     </KeyboardAwareScreen>
   );
 }

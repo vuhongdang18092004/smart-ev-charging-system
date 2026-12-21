@@ -1,14 +1,14 @@
 import { router, type Href, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
-import { ThemedText } from '@/components/themed-text';
 import { BaseButton } from '@/src/components/base/BaseButton';
-import { BaseInput } from '@/src/components/base/BaseInput';
+import { AuthField, invalidEmail, passwordHint } from '../components/AuthField';
+import { StatusBadge } from '@/src/components/base/StatusBadge';
 import { KeyboardAwareScreen } from '@/src/components/layout/KeyboardAwareScreen';
 import { AUTH_COPY } from '@/src/constants/authCopy';
 import { ApiError, authErrorMessage } from '@/src/lib/api/apiError';
 import { useAuth } from '@/src/providers/AuthProvider';
-import { AuthHeading } from '../components/AuthHeading';
+import { AuthAlert, AuthHeading } from '../components/AuthHeading';
 import { useAuthForm } from '../hooks/useAuthForm';
 import { loginSchema, registrationSchema } from '../schemas/authSchemas';
 import { authService } from '../services/authService';
@@ -68,32 +68,31 @@ export function CredentialsScreen({ mode }: { mode: 'login' | 'register' }) {
 
   return (
     <KeyboardAwareScreen>
-      <AuthHeading title={registering ? 'Đăng ký tài khoản' : AUTH_COPY.app} alignStart={registering}
+      <AuthHeading title={registering ? 'Đăng ký tài khoản' : 'Chào mừng trở lại'}
         icon={registering ? 'car-sport-outline' : 'flash'}
         description={registering ? 'Gia nhập mạng lưới sạc xe điện thông minh' : 'Tìm trạm sạc thông minh'} />
-
-
-
-      {params.result === 'verified' && <ThemedText accessibilityLiveRegion="polite">{AUTH_COPY.verified}</ThemedText>}
-      {params.result === 'reset' && <ThemedText accessibilityLiveRegion="polite">{AUTH_COPY.passwordUpdated}</ThemedText>}
+      {params.result === 'verified' && <StatusBadge tone="success" icon="checkmark-circle" label={AUTH_COPY.verified} />}
+      {params.result === 'reset' && <StatusBadge tone="success" icon="checkmark-circle" label={AUTH_COPY.passwordUpdated} />}
       {state.status === 'anonymous' && state.notice === 'offline-logout' &&
-        <ThemedText accessibilityRole="alert">{AUTH_COPY.signedOutOffline}</ThemedText>}
-      {registering && <BaseInput label={AUTH_COPY.name} icon="person-outline" value={name} onChangeText={(value) => setValue('name', value)} autoComplete="name" maxLength={100} />}
-      <BaseInput label={AUTH_COPY.email} icon="mail-outline" placeholder="driver@example.com" value={email} onChangeText={(value) => setValue('email', value)} keyboardType="email-address"
+        <AuthAlert message={AUTH_COPY.signedOutOffline} />}
+      {registering && <AuthField disabled={busy} attempted={!!error} schema={registrationSchema.shape.name} invalid="Nhập họ và tên." label={AUTH_COPY.name} icon="person-outline" value={name} onChangeText={(value) => setValue('name', value)} autoComplete="name" maxLength={100} />}
+      <AuthField disabled={busy} attempted={!!error} schema={loginSchema.shape.email} invalid={invalidEmail}
+        label={AUTH_COPY.email} icon="mail-outline" placeholder="driver@example.com" value={email} onChangeText={(value) => setValue('email', value)} keyboardType="email-address"
         autoComplete="email" autoCapitalize="none" autoCorrect={false} maxLength={255} />
-      <BaseInput label={AUTH_COPY.password} icon="lock-closed-outline" placeholder="Nhập mật khẩu" value={password} onChangeText={(value) => setValue('password', value)} secureTextEntry
+      <AuthField disabled={busy} attempted={!!error} schema={registering ? registrationSchema.shape.password : loginSchema.shape.password}
+        helperText={registering ? passwordHint : undefined} invalid={registering ? passwordHint : 'Nhập mật khẩu hợp lệ, tối đa 72 byte UTF-8.'}
+        label={AUTH_COPY.password} icon="lock-closed-outline" placeholder="Nhập mật khẩu" value={password} onChangeText={(value) => setValue('password', value)} secureTextEntry
         autoComplete={registering ? 'new-password' : 'current-password'} maxLength={72} />
-      {registering && <BaseInput label="Xác nhận mật khẩu" icon="lock-closed-outline" value={confirmation}
+      {registering && <AuthField disabled={busy} attempted={!!error} errorText={confirmation && confirmation !== password ? 'Mật khẩu xác nhận chưa khớp.' : undefined}
+        label="Xác nhận mật khẩu" icon="lock-closed-outline" value={confirmation}
         onChangeText={(value) => setValue('confirmation', value)} secureTextEntry autoComplete="new-password" maxLength={72} />}
-      {registering && confirmation.length > 0 && confirmation !== password &&
-        <ThemedText accessibilityRole="alert">Mật khẩu xác nhận chưa khớp.</ThemedText>}
-      {(error || pendingError) && <ThemedText accessibilityRole="alert">{error || pendingError}</ThemedText>}
-      {!registering && <BaseButton secondary disabled={busy} label="Quên mật khẩu?" onPress={() => router.push('/forgot-password')} />}
-      <BaseButton label={busy ? AUTH_COPY.submitting : registering ? AUTH_COPY.register : AUTH_COPY.login}
+      {(error || pendingError) && <AuthAlert message={error || pendingError} />}
+      {!registering && <BaseButton variant="ghost" size="sm" disabled={busy} label="Quên mật khẩu?" onPress={() => router.push('/forgot-password')} />}
+      <BaseButton variant="primary" loading={busy} label={busy ? AUTH_COPY.submitting : registering ? AUTH_COPY.register : AUTH_COPY.login}
         icon="arrow-forward" disabled={busy || (registering && (!confirmation || confirmation !== password))} onPress={() => void submit(send)} />
-      {registering ? <BaseButton secondary disabled={busy} label={AUTH_COPY.back} onPress={() => router.replace('/login')} /> : <>
-        <BaseButton secondary disabled={busy} label={AUTH_COPY.register} onPress={() => router.push('/register')} />
-        {canResume && <BaseButton secondary disabled={busy} label={AUTH_COPY.verify} onPress={() => router.push(verificationRoute)} />}
+      {registering ? <BaseButton variant="outline" disabled={busy} label={AUTH_COPY.back} onPress={() => router.replace('/login')} /> : <>
+        <BaseButton variant="outline" disabled={busy} label={AUTH_COPY.register} onPress={() => router.push('/register')} />
+        {canResume && <BaseButton variant="outline" disabled={busy} label={AUTH_COPY.verify} onPress={() => router.push(verificationRoute)} />}
       </>}
     </KeyboardAwareScreen>
   );

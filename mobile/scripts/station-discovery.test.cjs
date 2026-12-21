@@ -43,14 +43,14 @@ function discovery({ locating = false, theme = 'light' } = {}) {
   const colors = { light: { surface: '#fff', tint: '#060' }, dark: { surface: '#111', tint: '#afa' } };
   const { StationDiscoveryScreen } = load('maps/screens/StationDiscoveryScreen.tsx', {
     react: {
-      useEffect: () => {}, useRef: current => ({ current }),
+      useEffect: () => {}, useRef: current => ({ current }), useCallback: fn => fn,
       useState(initial) {
         const i = index++;
         if (!(i in state)) state[i] = initial;
         return [state[i], value => { state[i] = value; }];
       },
     },
-    'react-native': { View: 'View', Pressable: 'Pressable', ActivityIndicator: 'Spinner',
+    'react-native': { Platform: { OS:'android' }, View: 'View', Pressable: 'Pressable', ActivityIndicator: 'Spinner',
       TextInput: 'Input', StyleSheet: { create: styles => styles } },
     'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
     'expo-router': { useRouter: () => ({ push: route => pushes.push(route) }) },
@@ -61,12 +61,17 @@ function discovery({ locating = false, theme = 'light' } = {}) {
     '@/components/themed-text': { ThemedText: 'Text' },
     '@/src/constants/theme': load('../constants/theme.ts'),
     '@/src/features/trips/services/tripGeocoding': {},
+    '@/src/features/stations/components/StationCard': { StationCard: 'StationCard' },
+    '@/src/components/base/BaseInput': { BaseInput: 'BaseInput' },
+    '@/src/components/base/IconButton': { IconButton: 'IconButton' },
+    '@/src/components/base/SectionHeader': { SectionHeader: 'SectionHeader' },
+    '../utils/discoveryDiagnostics': { countDiscovery: () => {} },
     '../components/DiscoverySheet': { DiscoverySheet: 'Sheet', DiscoveryChip: 'Chip' },
     '../components/StationMapCanvas': 'Map',
     '../hooks/useCurrentPosition': { useCurrentPosition: () => ({
       locating, location: [106,21], locate: async () => { locations++; return [107,22]; },
     }) },
-    '../hooks/useViewportStations': { ...h, useViewportStations: () => ({ stations: [inside] }) },
+    '../hooks/useViewportStations': { ...h, useViewportStations: () => ({ stations: [inside], visible: [inside] }) },
   });
   function render() {
     index = 0;
@@ -122,7 +127,7 @@ test('list stays usable during GPS lookup and passes the current viewport and fi
   const {render,pushes,locations,h} = discovery({locating:true});
   const filters = {...h.defaultFilters,open:true};
   const chips = render().sheet.props.children.flatMap(group => group.props.children);
-  const open = chips.flatMap(row => row.props.children).find(item => item.props?.label === 'Đang hoạt động');
+  const open = chips.flatMap(row => row.props.children).find(item => item?.props?.label === 'Đang hoạt động');
   open.props.onPress();
   render().sheet.props.apply();
   render().map.props.onRegionComplete(viewport);
@@ -304,4 +309,136 @@ test('distance, price and max-power sorts are deterministic and preserve actual 
   assert.equal(formatStationPrice(9900), '9,900 VNĐ/kWh');
   assert.equal(formatStationPrice(3.86), '3.86 VNĐ/kWh');
   assert.equal(currency.formatVnd(401097), '401,097 VNĐ');
+});
+
+test('selecting a marker only opens a preview, detail requires a separate press', () => {
+  const { render, pushes } = discovery();
+  assert.ok(!render().preview);
+  render().map.props.onSelect(inside.id);
+  const { preview, map } = render();
+  assert.equal(map.props.selectedId, inside.id);
+  assert.equal(preview.props.variant, 'preview');
+  assert.equal(preview.props.station.id, inside.id);
+  assert.deepEqual(pushes, []);
+  preview.props.onDetail();
+  assert.deepEqual(pushes, [{ pathname: '/stations/[id]', params: { id: inside.id } }]);
+});
+test('power filters distinguish AC and DC and reset changes only the draft until apply', () => {
+  const { render, pushes, h } = discovery();
+  const chips = () => render().sheet.props.children.flatMap(group => group.props.children)
+    .flatMap(row => row.props.children).flat().filter(item => item?.type === 'Chip');
+  const ac = () => chips().find(chip => chip.props.label === 'AC').props;
+  assert.equal(ac().tone, 'chargingAC');
+  assert.ok(chips().some(chip => chip.props.label.startsWith('DC') && chip.props.tone === 'chargingDC'));
+  ac().onPress();
+  assert.equal(ac().selected,true);
+  render().list.props.onPress();
+  assert.deepEqual(JSON.parse(pushes[0].params.scope).filters,h.defaultFilters);
+  render().sheet.props.apply();
+  render().sheet.props.reset();
+  assert.equal(ac().selected,false);
+  render().list.props.onPress();
+  assert.deepEqual(JSON.parse(pushes[1].params.scope).filters.powers,['AC']);
+  render().sheet.props.apply();
+  render().list.props.onPress();
+  assert.deepEqual(JSON.parse(pushes[2].params.scope).filters,h.defaultFilters);
+});
+
+test('freshness, invalidation and filter identity gate cached coverage reuse', async t => {
+  const h = setup();
+  t.after(()=>h.cache.clear());
+  const filters=h.defaultFilters, coverage=h.bufferedCoverage(viewport);
+  const smaller={...viewport,latitudeDelta:0.04,longitudeDelta:0.04};
+  const {queryKey}=h.useViewportStations({region:viewport,coverage,filters}).options;
+  h.cache.setQueryData(queryKey,[inside],{updatedAt:Date.now()-46000});
+  assert.ok(h.needsRefresh(h.cache,coverage,filters));
+  assert.notDeepEqual(h.chooseCoverage(h.cache,smaller,filters),coverage);
+  h.cache.setQueryData(queryKey,[inside]);
+  assert.deepEqual(h.chooseCoverage(h.cache,smaller,filters),coverage);
+  assert.notDeepEqual(h.chooseCoverage(h.cache,smaller,{...filters,open:true}),coverage);
+  await h.cache.invalidateQueries({queryKey,refetchType:'none'});
+  assert.equal(h.freshCoverage(h.cache,coverage,filters),false);
+  assert.notDeepEqual(h.chooseCoverage(h.cache,smaller,filters),coverage);
+});
+
+test('retain valid IDs across invalid duplicate coordinates and keep coincident stations distinct', async t=>{
+  const h=setup(async()=>({total_pages:1,content:[inside,{...inside,lat:NaN},{...inside,id:'other'},
+    {...inside,id:'bad',lng:181},{...inside,id:'',lat:21}]}));
+  t.after(()=>h.cache.clear());
+  const options=h.useViewportStations({region:viewport,coverage:viewport,filters:h.defaultFilters}).options;
+  assert.deepEqual((await h.cache.fetchQuery(options)).map(s=>s.id),['inside','other']);
+  assert.equal(h.visibleStations([{...inside,lng:106.05}],viewport).length,1);
+  assert.ok(h.covers(viewport,{...viewport,latitude:21+1e-12}));
+  assert.ok(!h.covers(viewport,{...viewport,longitude:106.0001}));
+});
+
+test('partial, inconsistent and failed pages never become confirmed cache entries', async t=>{
+  for(const second of [null,{total_pages:1,content:[buffered]},{total_pages:2,content:[]},
+    {total_pages:2,content:[inside]}]) {
+    const h=setup(async (_,params)=>{
+      if(params.page && !second) throw Error('ERR_NETWORK');
+      return {page:params.page,total_elements:2,...(params.page ? second : {total_pages:2,content:[inside]})};
+    });
+    t.after(()=>h.cache.clear());
+    const options=h.useViewportStations({region:viewport,coverage:viewport,filters:h.defaultFilters}).options;
+    await assert.rejects(h.cache.fetchQuery(options));
+    assert.equal(h.cache.getQueryData(options.queryKey),undefined);
+    assert.equal(h.freshCoverage(h.cache,viewport,h.defaultFilters),false);
+  }
+});
+
+test('late page after abort cannot start another GET',async t=>{
+  const controller=new AbortController();
+  let calls=0;
+  const h=setup(async()=>{
+    calls++;
+    controller.abort();
+    return {total_pages:2,content:[inside]};
+  });
+  t.after(()=>h.cache.clear());
+  const options=h.useViewportStations({region:viewport,coverage:viewport,filters:h.defaultFilters}).options;
+  await assert.rejects(options.queryFn({signal:controller.signal}));
+  assert.equal(calls,1);
+});
+
+test('station updates reuse surface identity, annotation IDs and longitude-first coordinates',()=>{
+  const refs=[];
+  let slot=0;
+  const {default:Canvas}=load('maps/components/StationMapCanvas.native.tsx',{
+    react:{memo:fn=>fn,useCallback:fn=>fn,useMemo:fn=>fn(),useEffect:()=>{},useRef:v=>refs[slot++]??={current:v},
+      useState:()=>['ready',()=>{}]},
+    'react-native':{View:'View',StyleSheet:{absoluteFill:{},create:s=>s}},
+    '@expo/vector-icons/Ionicons':'Icon',
+    '@vietmap/vietmap-gl-react-native':{PointAnnotation:'Annotation',Camera:'Camera',MarkerView:'Marker'},
+    '@/src/constants/theme':load('../constants/theme.ts'),
+    '@/constants/theme':{Colors:{light:{}}},'@/hooks/use-color-scheme':{useColorScheme:()=> 'light'},
+    '@/src/features/stations/utils/stationLocation':{hasStationCoordinates:s=>Number.isFinite(s.lat)},
+    './VietMapSurface.native':{VietMapSurface:'Surface',useAnnotationBitmap:()=>null},
+    '../utils/mapRegion':load('maps/utils/mapRegion.ts'),
+    '../utils/discoveryDiagnostics':{countDiscovery:()=>{}},
+  });
+  const selections=[],bounds=[];
+  const render=(stations,selectedId)=>{
+    slot=0;
+    return Canvas({stations,selectedId,initialRegion:viewport,onSelect:id=>selections.push(id),
+      onRegionStart:()=>{},onRegionComplete:r=>bounds.push(r)});
+  };
+  const a=render([inside,buffered]);
+  const b=render([buffered,inside,{...inside,id:'invalid',lat:NaN}],inside.id);
+  assert.equal(a.type,b.type);
+  assert.equal(a.key,b.key);
+  const markers=b.props.children[1];
+  assert.deepEqual(markers.map(m=>m.key),['buffered','inside']);
+  const annotation=markers[1].type(markers[1].props);
+  assert.equal(annotation.props.id,inside.id);
+  assert.deepEqual(annotation.props.coordinate,[106,21]);
+  annotation.props.onSelected();
+  assert.deepEqual(selections,[inside.id]);
+  const box=[[106.05,21.05],[105.95,20.95]];
+  b.props.onBounds(box);
+  b.props.onBounds(box);
+  assert.equal(bounds.length,1);
+  b.props.onRegionStart();
+  b.props.onBounds(box);
+  assert.equal(bounds.length,2,'idle after move must re-arm interrupted settle even at identical bounds');
 });

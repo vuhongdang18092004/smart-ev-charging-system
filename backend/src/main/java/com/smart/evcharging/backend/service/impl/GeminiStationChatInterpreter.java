@@ -7,11 +7,18 @@ import com.smart.evcharging.backend.dto.request.StationChatRequest;
 import com.smart.evcharging.backend.dto.request.StationChatRequest.Interpretation;
 import com.smart.evcharging.backend.service.StationChatInterpreter;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.List;
 import java.util.Map;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -51,16 +58,36 @@ public class GeminiStationChatInterpreter implements StationChatInterpreter {
     private final String key;
     private final String model;
     private final RestClient client;
+    private final int maxRetries;
+    private final Duration retryMaxDuration;
+    private final Duration retryBaseDelay;
+    private final Duration connectTimeout;
+    private final Duration readTimeout;
+    private final String baseUrl;
 
+    @Autowired
     public GeminiStationChatInterpreter(@Value("${GEMINI_API_KEY:}") String key,
-            @Value("${GEMINI_MODEL:}") String model) {
+            @Value("${GEMINI_MODEL:}") String model,
+            @Value("${GEMINI_CONNECT_TIMEOUT_MS:3000}") long connectTimeoutMs,
+            @Value("${GEMINI_READ_TIMEOUT_MS:20000}") long readTimeoutMs,
+            @Value("${GEMINI_MAX_RETRIES:2}") int maxRetries,
+            @Value("${GEMINI_RETRY_MAX_DURATION_MS:30000}") long retryMaxDurationMs,
+            @Value("${GEMINI_RETRY_BASE_DELAY_MS:300}") long retryBaseDelayMs) {
+        this(key, model, connectTimeoutMs, readTimeoutMs, maxRetries, retryMaxDurationMs,
+                retryBaseDelayMs, "https://generativelanguage.googleapis.com");
+    }
+
+    GeminiStationChatInterpreter(String key, String model, long connectTimeoutMs, long readTimeoutMs,
+            int maxRetries, long retryMaxDurationMs, long retryBaseDelayMs, String baseUrl) {
         this.key = key.strip();
         this.model = model.strip().replaceFirst("^models/", "");
-        var factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(Duration.ofSeconds(3));
-        factory.setReadTimeout(Duration.ofSeconds(10));
-        client = RestClient.builder().requestFactory(factory)
-                .baseUrl("https://generativelanguage.googleapis.com").build();
+        this.connectTimeout = Duration.ofMillis(Math.max(1, connectTimeoutMs));
+        this.readTimeout = Duration.ofMillis(Math.max(1, readTimeoutMs));
+        this.maxRetries = Math.max(0, Math.min(2, maxRetries));
+        this.retryMaxDuration = Duration.ofMillis(Math.max(0, retryMaxDurationMs));
+        this.retryBaseDelay = Duration.ofMillis(Math.max(0, retryBaseDelayMs));
+        this.baseUrl = baseUrl;
+        client = createClient(this.readTimeout);
     }
 
     @Override
@@ -74,10 +101,7 @@ public class GeminiStationChatInterpreter implements StationChatInterpreter {
                             List.of(Map.of("text", json.writeValueAsString(request))))),
                     "generationConfig", Map.of("responseMimeType", "application/json",
                             "responseJsonSchema", json.readTree(SCHEMA), "maxOutputTokens", 1024)));
-            String body = client.post().uri("/v1beta/models/{model}:generateContent", model)
-                    .header("x-goog-api-key", key).contentType(org.springframework.http.MediaType.APPLICATION_JSON)
-                    .body(payload)
-                    .retrieve().body(String.class);
+            String body = generateWithRetry(payload);
             var parts = json.readTree(body).path("candidates").path(0).path("content").path("parts");
             StringBuilder output = new StringBuilder();
             for (var part : parts) {
@@ -85,18 +109,127 @@ public class GeminiStationChatInterpreter implements StationChatInterpreter {
             }
             return json.readValue(output.toString(), Interpretation.class);
         } catch (RestClientResponseException ex) {
-            int status = ex.getStatusCode().value();
-            LOG.warn("Station chat upstream status={}", status);
-            if (status == 429) throw new CustomBusinessException(STATION_CHAT_LIMIT, HttpStatus.TOO_MANY_REQUESTS);
-            throw new CustomBusinessException(STATION_CHAT_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE);
+            if (ex.getStatusCode().value() == 429)
+                throw new CustomBusinessException(STATION_CHAT_LIMIT, HttpStatus.TOO_MANY_REQUESTS);
+            throw unavailable();
         } catch (RestClientException ex) {
-            var cause = ex.getMostSpecificCause();
-            LOG.warn("Station chat upstream client failure model={} category={} cause={}",
-                    model, ex.getClass().getSimpleName(), cause.getClass().getSimpleName());
-            throw new CustomBusinessException(STATION_CHAT_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE);
+            logClientFailure(ex);
+            throw unavailable();
         } catch (RuntimeException ex) {
             LOG.warn("Station chat upstream category={}", ex.getClass().getSimpleName());
             throw new CustomBusinessException(STATION_CHAT_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE);
         }
+    }
+
+    private String generateWithRetry(String payload) {
+        long started = System.nanoTime();
+        int retries = 0;
+        RestClientResponseException lastResponseFailure = null;
+        RestClientException lastClientFailure = null;
+        while (true) {
+            long remaining = retryMaxDuration.toMillis() - elapsedMs(started);
+            if (remaining <= 0) {
+                if (lastResponseFailure != null) throw lastResponseFailure;
+                if (lastClientFailure != null) throw lastClientFailure;
+                throw new RestClientException("Station chat total request deadline exceeded");
+            }
+            RestClient attemptClient = createClient(Duration.ofMillis(Math.max(1,
+                    Math.min(readTimeout.toMillis(), remaining))));
+            long attemptStarted = System.nanoTime();
+            try {
+                String response = attemptClient.post().uri("/v1beta/models/{model}:generateContent", model)
+                        .header("x-goog-api-key", key).contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .body(payload).retrieve().body(String.class);
+                LOG.info("Station chat upstream success model={} attempt={} durationMs={}", model, retries + 1,
+                        elapsedMs(attemptStarted));
+                return response;
+            } catch (RestClientResponseException ex) {
+                int status = ex.getStatusCode().value();
+                LOG.warn("Station chat upstream response model={} status={} attempt={} durationMs={} requestId={} "
+                                + "retryAfter={} errorCategory={}", model, status, retries + 1, elapsedMs(attemptStarted),
+                        header(ex.getResponseHeaders(), "x-request-id"), header(ex.getResponseHeaders(), "retry-after"),
+                        upstreamErrorCategory(ex.getResponseBodyAsString()));
+                if (!(isRetryableStatus(status) || status == 429) || !canRetry(retries, started)) throw ex;
+                Duration retryAfter = status == 429 ? retryAfter(ex.getResponseHeaders()) : null;
+                if (status == 429 && retryAfter == null) throw ex;
+                lastResponseFailure = ex;
+                long neededDelay = retryAfter == null ? nextDelayMillis(retries) : retryAfter.toMillis();
+                if (neededDelay >= retryMaxDuration.toMillis() - elapsedMs(started)) throw ex;
+                pause(retries++, started, retryAfter);
+            } catch (RestClientException ex) {
+                logClientFailure(ex, retries + 1, elapsedMs(attemptStarted));
+                if (!isTimeout(ex) || !canRetry(retries, started)) throw ex;
+                lastClientFailure = ex;
+                if (nextDelayMillis(retries) >= retryMaxDuration.toMillis() - elapsedMs(started)) throw ex;
+                pause(retries++, started, null);
+            }
+        }
+    }
+
+    private boolean canRetry(int retries, long started) {
+        return retries < maxRetries && elapsedMs(started) < retryMaxDuration.toMillis();
+    }
+
+    private void pause(int retryNumber, long started, Duration retryAfter) {
+        long jitter = nextDelayMillis(retryNumber);
+        long remaining = Math.max(0, retryMaxDuration.toMillis() - elapsedMs(started));
+        long delay = Math.min(remaining, retryAfter == null ? jitter : retryAfter.toMillis());
+        LOG.info("Station chat retry scheduled retry={} delayMs={}", retryNumber + 1, delay);
+        try { Thread.sleep(delay); }
+        catch (InterruptedException ex) { Thread.currentThread().interrupt(); throw new RestClientException("Station chat retry interrupted", ex); }
+    }
+
+    private long nextDelayMillis(int retryNumber) {
+        long cap = Math.min(4000, retryBaseDelay.toMillis() * (1L << Math.min(retryNumber, 10)));
+        return cap == 0 ? 0 : ThreadLocalRandom.current().nextLong(cap + 1);
+    }
+
+    private RestClient createClient(Duration attemptReadTimeout) {
+        var factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofMillis(Math.min(connectTimeout.toMillis(), attemptReadTimeout.toMillis())));
+        factory.setReadTimeout(attemptReadTimeout);
+        return RestClient.builder().requestFactory(factory).baseUrl(baseUrl).build();
+    }
+
+    private static boolean isRetryableStatus(int status) { return status == 503 || status >= 500; }
+    private static boolean isTimeout(Throwable error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause())
+            if (cause instanceof java.net.SocketTimeoutException || cause instanceof java.net.http.HttpTimeoutException) return true;
+        return false;
+    }
+    private static long elapsedMs(long started) { return Duration.ofNanos(System.nanoTime() - started).toMillis(); }
+    private static String header(HttpHeaders headers, String name) {
+        return headers == null ? "none" : headers.getFirst(name);
+    }
+    private static String upstreamErrorCategory(String body) {
+        if (body == null || body.isBlank()) return "empty";
+        try {
+            String status = new tools.jackson.databind.json.JsonMapper().readTree(body).path("error").path("status").asText();
+            return status.matches("[A-Z_]{1,40}") ? status : "structured-error";
+        } catch (RuntimeException ignored) {
+            return "unstructured-error";
+        }
+    }
+    private static Duration retryAfter(HttpHeaders headers) {
+        String value = header(headers, "retry-after");
+        if (value == null) return null;
+        try { return Duration.ofSeconds(Math.max(0, Long.parseLong(value))); }
+        catch (NumberFormatException ignored) {
+            try { return Duration.between(Instant.now(), ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant()).isNegative()
+                    ? Duration.ZERO : Duration.between(Instant.now(), ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant()); }
+            catch (DateTimeParseException invalid) { return null; }
+        }
+    }
+    private void logClientFailure(RestClientException ex) { logClientFailure(ex, 1, 0); }
+    private void logClientFailure(RestClientException ex, int attempt, long durationMs) {
+        Throwable root = ex;
+        while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+        String kind = root instanceof java.net.SocketTimeoutException ? "socket-timeout"
+                : root instanceof java.net.ConnectException ? "connect-failure" : "client-failure";
+        LOG.warn("Station chat upstream client failure model={} category={} rootCause={} failureType={} attempt={} durationMs={}",
+                model, ex.getClass().getSimpleName(), root.getClass().getSimpleName(), kind, attempt, durationMs);
+    }
+    private static CustomBusinessException unavailable() {
+        return new CustomBusinessException(STATION_CHAT_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE);
     }
 }

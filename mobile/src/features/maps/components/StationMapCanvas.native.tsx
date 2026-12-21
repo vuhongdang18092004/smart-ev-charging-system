@@ -10,6 +10,7 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 import { hasStationCoordinates } from '@/src/features/stations/utils/stationLocation';
 import { VietMapSurface, type MapStatus, useAnnotationBitmap } from './VietMapSurface.native';
 import { cameraBounds, type MapPoint, type MapRegion, sameRegion, viewportRegion } from '../utils/mapRegion';
+import { countDiscovery, countRefresh } from '../utils/discoveryDiagnostics';
 import type { StationMapCanvasProps } from './StationMapCanvas';
 
 const vietnam = { latitude: 16, longitude: 106, latitudeDelta: 18, longitudeDelta: 18 };
@@ -18,18 +19,31 @@ export default memo(function StationMapCanvas(props: StationMapCanvasProps) {
   const colors = Colors[useColorScheme()];
   const [status, setStatus] = useState<MapStatus>('loading');
   const ready = status === 'ready';
-  const { stations, selectedId, location, initialRegion, cameraTarget, onRegionComplete, onSelect } = props;
+  const { stations, selectedId, location, initialRegion, cameraTarget, onRegionStart, onRegionComplete, onSelect } = props;
   const camera = useRef<CameraRef>(null);
   const map = useRef<MapViewRef>(null);
   const lastRegion = useRef<MapRegion | undefined>(undefined);
   const defaults = useMemo(() => ({ bounds: cameraBounds(initialRegion ?? vietnam) }), [initialRegion]);
   const points = useMemo(() => stations.filter(hasStationCoordinates), [stations]);
   const [lng, lat] = location ?? [];
+  const previousIds = useRef<Set<string>>(new Set());
+  useEffect(() => { countDiscovery('canvas'); });
+  useEffect(() => {
+    if (typeof __DEV__ === 'undefined' || !__DEV__) return;
+    const ids = new Set(points.map(point => point.id));
+    const previous = previousIds.current;
+    countDiscovery('arrays');
+    countDiscovery('added', points.filter(point => !previous.has(point.id)).length);
+    countDiscovery('removed', [...previous].filter(id => !ids.has(id)).length);
+    previousIds.current = ids;
+    console.info('[Discovery] annotations requested', { valid: points.length, unique: ids.size });
+  }, [points]);
 
   // Discovery only moves on explicit requests. A viewport query must never reset the camera.
   useEffect(() => {
     if (!ready || !camera.current) return;
     if (!initialRegion || !cameraTarget) return;
+    countDiscovery('camera');
     const { ne, sw } = cameraBounds(cameraTarget);
     camera.current.fitBounds(ne, sw, 0, 500);
   }, [initialRegion, cameraTarget, ready]);
@@ -40,6 +54,7 @@ export default memo(function StationMapCanvas(props: StationMapCanvasProps) {
     const longitude = lng ?? first?.lng;
     const latitude = lat ?? first?.lat;
     if (longitude == null || latitude == null) return;
+    countDiscovery('camera');
     if (lng != null || points.every(p => p.lng === longitude && p.lat === latitude)) {
       const { ne, sw } = cameraBounds({ latitude, longitude, latitudeDelta: 0.035, longitudeDelta: 0.035 });
       camera.current.fitBounds(ne, sw, 0, 500);
@@ -50,9 +65,17 @@ export default memo(function StationMapCanvas(props: StationMapCanvasProps) {
     }
   }, [initialRegion, ready, lng, lat, points]);
 
+  const moving = useRef(false);
+  const startMove = useCallback(() => {
+    moving.current = true;
+    onRegionStart?.();
+  }, [onRegionStart]);
+
   const reportBounds = useCallback((bounds: number[][]) => {
     const region = viewportRegion(bounds);
-    if (!region || (lastRegion.current && sameRegion(lastRegion.current, region))) return;
+    if (!region || (!moving.current && lastRegion.current && sameRegion(lastRegion.current, region))) return;
+    moving.current = false;
+    countDiscovery('idle');
     lastRegion.current = region;
     onRegionComplete?.(region);
   }, [onRegionComplete]);
@@ -63,13 +86,13 @@ export default memo(function StationMapCanvas(props: StationMapCanvasProps) {
     let cancelled = false;
     const previous = lastRegion.current;
     void map.current.getVisibleBounds().then(bounds => {
-      if (!cancelled && lastRegion.current === previous) reportBounds(bounds);
+      if (!cancelled && !moving.current && lastRegion.current === previous) reportBounds(bounds);
     }).catch(() => undefined); // Subsequent region events still supply bounds.
     return () => { cancelled = true; };
   }, [ready, onRegionComplete, reportBounds]);
 
   return <VietMapSurface style={initialRegion ? StyleSheet.absoluteFill : styles.map}
-    mapRef={map} status={status} setStatus={setStatus} onBounds={onRegionComplete ? reportBounds : undefined}>
+    mapRef={map} onRegionStart={onRegionStart ? startMove : undefined} status={status} setStatus={setStatus} onBounds={onRegionComplete ? reportBounds : undefined}>
     <Camera ref={camera} defaultSettings={defaults} />
     {points.map(({ id, name, lat, lng, status }) => (
       <StationMarker key={id} id={id} name={name} latitude={lat} longitude={lng} selected={id === selectedId}
@@ -90,7 +113,8 @@ const StationMarker = memo(function StationMarker({ id, name, latitude, longitud
   const backgroundColor = selected ? colors.tint : custom ? colors.surface : colors.danger;
   const borderColor = custom ? accent : colors.onTint;
   const iconColor = selected || !custom ? colors.onTint : accent;
-  const annotation = useAnnotationBitmap([backgroundColor, borderColor, iconColor, maintenance, custom].join('|'));
+  useEffect(() => { countDiscovery('marker'); });
+  const annotation = useAnnotationBitmap([backgroundColor, borderColor, iconColor, maintenance, custom].join('|'), countRefresh);
 
   return <PointAnnotation ref={annotation} id={id} coordinate={coordinate} onSelected={() => onSelect(id)}>
     <View collapsable={false} accessibilityLabel={name} style={[styles.marker, { backgroundColor, borderColor }]}>
