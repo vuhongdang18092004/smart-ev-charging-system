@@ -11,6 +11,7 @@ export const STATION_CHAT_COPY = {
   question: 'Câu hỏi về trạm sạc',
   send: 'Gửi câu hỏi',
   sending: 'Đang tra cứu…',
+  retry: 'Thử lại',
   reset: 'Cuộc trò chuyện mới',
   unknown: 'Chưa có thông tin',
   always: 'Mở 24/7',

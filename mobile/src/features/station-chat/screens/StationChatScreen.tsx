@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useMutation } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, type ScrollViewInstance, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, type ScrollViewInstance, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -14,7 +14,6 @@ import { IconButton } from '@/src/components/base/IconButton';
 import { DriverCard } from '@/src/components/layout/DriverScreen';
 import { DRIVER_COPY } from '@/src/constants/driverCopy';
 import { radius, sizing, spacing, typography } from '@/src/constants/theme';
-import { ApiError } from '@/src/lib/api/apiError';
 import { formatStationPrice } from '@/src/features/stations/utils/stationPrice';
 import { STATION_CHAT_COPY as copy } from '../constants/stationChatCopy';
 import { askStationChat } from '../services/stationChatService';
@@ -27,7 +26,8 @@ const MAX_QUESTION_LENGTH = 500;
 interface Turn {
   id: number;
   question: string;
-  result: StationChatResult;
+  result?: StationChatResult;
+  status: 'pending' | 'success' | 'error';
 }
 
 export function StationChatScreen() {
@@ -35,35 +35,41 @@ export function StationChatScreen() {
   const colors = Colors[useColorScheme()];
   const [question, setQuestion] = useState('');
   const [turns, setTurns] = useState<Turn[]>([]);
-  const [error, setError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const history = useRef<ScrollViewInstance>(null);
   const revealLatest = useRef<number | null>(null);
   const submitting = useRef(false);
   const sequence = useRef(0);
   const ask = useMutation({ mutationFn: askStationChat, retry: false });
 
-  async function send() {
-    const text = question.trim();
+  async function send(retryTurn?: Turn) {
+    const text = retryTurn?.question ?? question.trim();
     if (!text || submitting.current) return;
     submitting.current = true;
-    setError('');
-    try {
-      const result = await ask.mutateAsync({ question: text, context: turns.at(-1)?.result.context });
-      const id = ++sequence.current;
-      revealLatest.current = id;
-      setTurns((past) => [...past.slice(1 - MAX_TURNS), { id, question: text, result }]);
+    setIsSubmitting(true);
+    const id = retryTurn?.id ?? ++sequence.current;
+    if (retryTurn) {
+      setTurns((past) => past.map((turn) => turn.id === id ? { ...turn, status: 'pending' } : turn));
+    } else {
+      setTurns((past) => [...past.slice(-(MAX_TURNS - 1)), { id, question: text, status: 'pending' }]);
       setQuestion('');
-      Keyboard.dismiss();
-    } catch (failure) {
-      setError(failure instanceof ApiError && failure.status === 429 ? copy.limit : copy.unavailable);
+      revealLatest.current = id;
+    }
+    try {
+      const previous = retryTurn ? turns.filter((turn) => turn.id !== id).at(-1) : turns.at(-1);
+      const result = await ask.mutateAsync({ question: text, context: previous?.result?.context });
+      setTurns((past) => past.map((turn) => turn.id === id ? { ...turn, result, status: 'success' } : turn));
+    } catch {
+      setTurns((past) => past.map((turn) => turn.id === id ? { ...turn, status: 'error' } : turn));
     } finally {
       submitting.current = false;
+      setIsSubmitting(false);
     }
   }
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.fill, { backgroundColor: colors.background }]}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.frame}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.frame}>
         <View style={styles.toolbar}>
           <View style={[styles.aiBadge, { backgroundColor: colors.secondarySurface }]}>
             <Ionicons name="sparkles" size={20} color={colors.textPrimary} />
@@ -73,8 +79,8 @@ export function StationChatScreen() {
             <ThemedText type="caption">{copy.title}</ThemedText>
           </View>
           <IconButton icon="map-outline" tone="info" accessibilityLabel={copy.openMap} onPress={() => router.navigate('/stations')} />
-          {turns.length > 0 && <IconButton icon="refresh-outline" accessibilityLabel={copy.reset} disabled={ask.isPending}
-            onPress={() => { setTurns([]); setError(''); setQuestion(''); }} />}
+          {turns.length > 0 && <IconButton icon="refresh-outline" accessibilityLabel={copy.reset} disabled={isSubmitting}
+            onPress={() => { setTurns([]); setQuestion(''); }} />}
         </View>
         <ScrollView ref={history} style={styles.fill} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.history}>
           {turns.length === 0 && (
@@ -99,13 +105,18 @@ export function StationChatScreen() {
               <View style={[styles.userBubble, { backgroundColor: colors.tint }]}>
                 <ThemedText type="body" style={{ color: colors.onTint }}>{turn.question}</ThemedText>
               </View>
-              <DriverCard>
+              {turn.status === 'pending' ? <DriverCard>
+                <ThemedText accessibilityLiveRegion="polite">{copy.sending}</ThemedText>
+              </DriverCard> : turn.status === 'error' ? <DriverCard>
+                <ThemedText type="caption" accessibilityRole="alert" style={{ color: colors.danger }}>{copy.unavailable}</ThemedText>
+                <BaseButton variant="soft" size="sm" label={copy.retry} disabled={isSubmitting} onPress={() => void send(turn)} />
+              </DriverCard> : <DriverCard>
                 <View style={styles.aiHeader}>
                   <Ionicons name="sparkles-outline" size={16} color={colors.tint} />
                   <ThemedText style={[styles.aiLabel, { color: colors.tint }]}>{copy.assistant}</ThemedText>
                 </View>
-                <ThemedText accessibilityLiveRegion="polite">{turn.result.message}</ThemedText>
-                {turn.result.stations.map((station) => (
+                <ThemedText accessibilityLiveRegion="polite">{turn.result?.message}</ThemedText>
+                {(turn.result?.stations ?? []).map((station) => (
                   <DriverCard key={station.id} density="compact" variant="outlined">
                     <ThemedText type="defaultSemiBold">{station.name}</ThemedText>
                     <ThemedText style={{ color: colors.icon }}>{station.address || copy.unknown}</ThemedText>
@@ -120,21 +131,19 @@ export function StationChatScreen() {
                       onPress={() => router.push({ pathname: '/stations/[id]', params: { id: station.id } })} />
                   </DriverCard>
                 ))}
-              </DriverCard>
+              </DriverCard>}
             </View>
           ))}
         </ScrollView>
         <View style={[styles.composer, { backgroundColor: colors.surface }]}>
-          {!!error && <ThemedText type="caption" accessibilityRole="alert" style={{ color: colors.danger }}>{error}</ThemedText>}
-          {ask.isPending && <ThemedText type="caption" accessibilityLiveRegion="polite">{copy.sending}</ThemedText>}
           <View style={styles.actionsRow}>
             <View style={styles.fill}>
               <BaseInput label={copy.question} hideLabel placeholder={copy.question} multiline scrollEnabled
-                value={question} onChangeText={setQuestion} editable={!ask.isPending} maxLength={MAX_QUESTION_LENGTH}
+                value={question} onChangeText={setQuestion} editable={!isSubmitting} maxLength={MAX_QUESTION_LENGTH}
                 style={styles.input} />
             </View>
-            <IconButton icon="send" tone="brand" variant="solid" accessibilityLabel={copy.send} loading={ask.isPending}
-              disabled={ask.isPending || !question.trim()} onPress={() => void send()} />
+            <IconButton icon="send" tone="brand" variant="solid" accessibilityLabel={copy.send} loading={isSubmitting}
+              disabled={isSubmitting || !question.trim()} onPress={() => void send()} />
           </View>
         </View>
       </KeyboardAvoidingView>

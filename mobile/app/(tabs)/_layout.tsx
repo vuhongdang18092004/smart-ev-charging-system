@@ -28,6 +28,7 @@ export default function TabLayout() {
           paddingTop: 4,
           ...(isAndroid ? { minHeight: 56, paddingBottom: 4 } : {}),
         },
+        tabBarHideOnKeyboard: isAndroid,
         tabBarLabelStyle: {
           fontFamily: 'Inter_600SemiBold',
           fontSize: 11,

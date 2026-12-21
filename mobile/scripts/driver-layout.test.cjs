@@ -219,6 +219,7 @@ for (const [feature, name, body] of [
     if (name === 'StationChatScreen') {
       assert.deepEqual(element.props.edges, ['top','left','right']);
       const keyboard = find(element, 'KeyboardAvoidingView');
+      assert.equal(keyboard.props.behavior, 'height');
       const scroll = find(keyboard, 'ScrollView');
       assert.equal(scroll.props.keyboardShouldPersistTaps, 'handled');
       assert.equal(find(scroll, body), undefined);
