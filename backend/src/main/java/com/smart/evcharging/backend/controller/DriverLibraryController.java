@@ -2,6 +2,7 @@ package com.smart.evcharging.backend.controller;
 
 import com.smart.evcharging.backend.common.base.BaseController;
 import com.smart.evcharging.backend.service.DriverLibraryService;
+import com.smart.evcharging.backend.repository.SavedTripDetailRepository;
 import java.security.Principal;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1")
 public class DriverLibraryController extends BaseController {
     private final DriverLibraryService library;
+    private final SavedTripDetailRepository savedTripDetails;
 
     @GetMapping("/favorites")
     public ResponseEntity<?> favorites(Principal user, Pageable page) {
@@ -32,5 +34,9 @@ public class DriverLibraryController extends BaseController {
     @GetMapping("/saved-trips")
     public ResponseEntity<?> trips(Principal user, Pageable page,@RequestParam(required=false) String keyword) {
         return ok(library.trips(library.driver(user.getName()),keyword,Math.toIntExact(page.getOffset()),page.getPageSize()));
+    }
+    @GetMapping("/saved-trips/{id}")
+    public ResponseEntity<?> trip(Principal user, @PathVariable UUID id) {
+        return ok(savedTripDetails.find(library.driver(user.getName()), id));
     }
 }

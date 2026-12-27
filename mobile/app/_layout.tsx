@@ -65,6 +65,7 @@ function RootNavigator() {
               <Stack.Screen name="stations/[id]" options={{ title: DRIVER_COPY.stationDetail }} />
               <Stack.Screen name="news/[slug]" options={{ title: DRIVER_COPY.article }} />
               <Stack.Screen name="saved-trips" options={{ title: "Hành trình đã lưu" }} />
+              <Stack.Screen name="saved-trips/[id]" options={{ title: "Chi tiết hành trình" }} />
               <Stack.Screen name="trip-suggestion-results" options={{ title: 'Kết quả gợi ý' }} />
               <Stack.Screen name="favorites" options={{ title: 'Trạm sạc yêu thích' }} />
               <Stack.Screen name="station-list" options={{ headerShown: false }} />

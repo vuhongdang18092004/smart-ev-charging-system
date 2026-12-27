@@ -1,5 +1,6 @@
 import { StatusBadge } from '@/src/components/base/StatusBadge';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { router } from 'expo-router';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { spacing } from '@/src/constants/theme';
@@ -23,7 +24,9 @@ export function SavedTripsScreen() {
     {trips.isPending && <DriverResults status="loading" retry={() => void trips.refetch()} />}
     {trips.isError && <DriverResults status="error" retry={() => void trips.refetch()} />}
     {trips.data?.length===0 && <DriverEmpty icon="navigate-outline" message="Không có hành trình ở trang này." />}
-    {trips.data?.map(trip=><DriverCard key={trip.id} variant="outlined">
+    {trips.data?.map(trip=><Pressable key={trip.id} accessibilityRole="button"
+      onPress={() => router.push({ pathname: '/saved-trips/[id]', params: { id: trip.id } })}>
+      <DriverCard variant="outlined">
       <StatusBadge icon="calendar-outline" tone="ai" label={new Date(trip.created_at).toLocaleString('vi-VN')} />
       <View style={{ borderLeftWidth: 2, borderLeftColor: colors.borderStrong, paddingLeft: spacing.md, gap: spacing.xs }}>
         <ThemedText type="label" style={{ color: colors.textSecondary }}>A · Xuất phát</ThemedText>
@@ -31,7 +34,7 @@ export function SavedTripsScreen() {
         <ThemedText type="label" style={{ color: colors.textSecondary }}>B · Điểm đến</ThemedText>
         <ThemedText type="cardTitle">{trip.destination || '—'}</ThemedText>
       </View>
-    </DriverCard>)}
+    </DriverCard></Pressable>)}
     {page>0 && <BaseButton variant="outline" label="Trang trước" onPress={()=>setPage(page-1)} />}
     {trips.data?.length===pageSize && <BaseButton variant="outline" label="Trang sau" onPress={()=>setPage(page+1)} />}
   </DriverScreen>;

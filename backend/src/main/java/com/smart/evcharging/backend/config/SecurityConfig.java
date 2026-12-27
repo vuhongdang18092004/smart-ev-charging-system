@@ -74,7 +74,7 @@ public class SecurityConfig {
                                 .hasAnyRole("ADMIN", "USER", "DRIVER")
                         .requestMatchers(HttpMethod.GET, "/api/stations/*/reviews", "/api/reviews/*")
                                 .hasAnyRole("ADMIN", "USER", "DRIVER")
-                        .requestMatchers("/api/user-vehicles/**", "/api/vehicle-options", "/api/v1/favorites/**", "/api/v1/saved-trips").hasRole("DRIVER")
+                        .requestMatchers("/api/user-vehicles/**", "/api/vehicle-options", "/api/v1/favorites/**", "/api/v1/saved-trips", "/api/v1/saved-trips/*").hasRole("DRIVER")
                         .requestMatchers(HttpMethod.GET, "/api/stations", "/api/stations/*").hasAnyRole("ADMIN", "USER", "OPERATOR", "DRIVER")
                         .requestMatchers(HttpMethod.GET, "/api/brands", "/api/operators", "/api/connector-types").hasAnyRole("ADMIN", "USER", "OPERATOR")
                         .requestMatchers(HttpMethod.POST, "/api/stations", "/api/stations/*/images", "/api/stations/*/connectors").hasAnyRole("ADMIN", "USER", "OPERATOR")
@@ -116,7 +116,7 @@ public class SecurityConfig {
                 .requestMatchers(DRIVER_PAYMENTS).denyAll()
                 .requestMatchers(STATION_CHAT).denyAll()
                 .requestMatchers(ADMIN_PAYMENTS).denyAll()
-                .requestMatchers("/api/v1/favorites/**", "/api/v1/saved-trips").denyAll()
+                .requestMatchers("/api/v1/favorites/**", "/api/v1/saved-trips", "/api/v1/saved-trips/*").denyAll()
                 .requestMatchers(HttpMethod.GET, PUBLIC_BLOG).permitAll()
                 .anyRequest().authenticated()).build();
     }

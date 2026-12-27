@@ -11,6 +11,7 @@ import { hasStationCoordinates } from '@/src/features/stations/utils/stationLoca
 import { VietMapSurface, type MapStatus, useAnnotationBitmap } from './VietMapSurface.native';
 import { cameraBounds, type MapPoint, type MapRegion, sameRegion, viewportRegion } from '../utils/mapRegion';
 import { countDiscovery, countRefresh } from '../utils/discoveryDiagnostics';
+import { operatorMarkerLogoUrl } from '../utils/operatorMarkerLogo';
 import type { StationMapCanvasProps } from './StationMapCanvas';
 
 const vietnam = { latitude: 16, longitude: 106, latitudeDelta: 18, longitudeDelta: 18 };
@@ -116,14 +117,15 @@ const StationMarker = memo(function StationMarker({ id, name, latitude, longitud
   useEffect(() => { countDiscovery('marker'); });
   const [failedLogo, setFailedLogo] = useState<string>();
   const [loadedLogo, setLoadedLogo] = useState<string>();
-  const showLogo = !!logo && failedLogo !== logo;
+  const logoUrl = operatorMarkerLogoUrl(logo);
+  const showLogo = !!logoUrl && failedLogo !== logoUrl;
   const annotation = useAnnotationBitmap([backgroundColor, borderColor, iconColor, maintenance, custom, logo, showLogo, loadedLogo].join('|'), countRefresh);
 
   return <PointAnnotation ref={annotation} id={id} coordinate={coordinate} onSelected={() => onSelect(id)}>
     <View collapsable={false} accessibilityLabel={name} style={[styles.marker, { backgroundColor: showLogo ? '#ffffff' : backgroundColor, borderColor: showLogo ? colors.tint : borderColor }]}>
       {showLogo ? <>
-        <Image source={{ uri: logo, cache: 'force-cache' }} resizeMode="contain" style={styles.logo}
-          onLoad={() => setLoadedLogo(logo)} onError={() => setFailedLogo(logo)} />
+        <Image key={logoUrl} source={{ uri: logoUrl!, cache: 'force-cache' }} resizeMode="contain" fadeDuration={0} style={styles.logo}
+          onLoad={() => setLoadedLogo(logoUrl)} onError={() => setFailedLogo(logoUrl)} />
         <View style={styles.bolt}><Ionicons name="flash" size={10} color="#dc2626" /></View>
       </> : <Ionicons name={!custom ? 'location' : maintenance ? 'construct-outline' : 'flash-outline'} size={16} color={iconColor} />}
     </View>
@@ -133,7 +135,7 @@ const StationMarker = memo(function StationMarker({ id, name, latitude, longitud
 const styles = StyleSheet.create({
   map: { width: '100%', height: 380 },
   marker: { width: 29, height: 29, borderRadius: radius.pill, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
-  logo: { width: 21, height: 21, borderRadius: 11 },
+  logo: { width: 21, height: 17 },
   bolt: { position: 'absolute', right: -5, top: -5, backgroundColor: 'white', borderRadius: 8 },
   gps: { width: 22, height: 22, borderRadius: radius.pill, borderWidth: 3, borderColor: '#fff' },
 });

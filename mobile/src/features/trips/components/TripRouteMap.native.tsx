@@ -2,6 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Image, PixelRatio, Platform, StyleSheet, Text, View } from 'react-native';
 import { Camera, type CameraRef, LineLayer, MarkerView, PointAnnotation, ShapeSource } from '@vietmap/vietmap-gl-react-native';
+import { operatorMarkerLogoUrl } from '@/src/features/maps/utils/operatorMarkerLogo';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { VietMapSurface, type MapStatus, useAnnotationBitmap } from '../../maps/components/VietMapSurface.native';
@@ -101,13 +102,14 @@ const RouteMarker = memo(function RouteMarker({ marker, selected, onSelect }: {
     : marker.estimate === 'unknown' ? colors.icon : marker.station ? colors.tint : colors.onTint;
   const [failedLogo, setFailedLogo] = useState<string>();
   const [loadedLogo, setLoadedLogo] = useState<string>();
-  const showLogo = !!marker.logo && marker.logo !== failedLogo && !marker.warning;
+  const logoUrl = operatorMarkerLogoUrl(marker.logo);
+  const showLogo = !!logoUrl && logoUrl !== failedLogo && !marker.warning;
   const annotation = useAnnotationBitmap([symbol, backgroundColor, borderColor, colors.onTint, marker.logo, showLogo, loadedLogo].join('|'));
   return <PointAnnotation ref={annotation} id={'trip-' + id} coordinate={coordinate} onSelected={marker.station ? () => onSelect?.(id) : undefined}>
     <View collapsable={false} accessibilityLabel={label} style={[styles.pin, selected && styles.selected, { backgroundColor: showLogo ? '#fff' : backgroundColor, borderColor }]}>
       {showLogo ? <>
-        <Image source={{ uri: marker.logo!, cache: 'force-cache' }} resizeMode="contain" style={styles.logo}
-          onLoad={() => setLoadedLogo(marker.logo!)} onError={() => setFailedLogo(marker.logo!)} />
+        <Image key={logoUrl} source={{ uri: logoUrl!, cache: 'force-cache' }} resizeMode="contain" fadeDuration={0} style={styles.logo}
+          onLoad={() => setLoadedLogo(logoUrl)} onError={() => setFailedLogo(logoUrl)} />
         <View style={styles.bolt}><Ionicons name="flash" size={10} color="#dc2626" /></View>
       </> : <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: foreground, fontWeight: '700' }}>{symbol}</Text>}
     </View>
@@ -121,7 +123,7 @@ const RouteMarker = memo(function RouteMarker({ marker, selected, onSelect }: {
 });
 
 const styles = StyleSheet.create({
-  logo: { width: 24, height: 24, borderRadius: 12 },
+  logo: { width: 24, height: 20 },
   bolt: { position: 'absolute', right: -4, top: -5, color: '#dc2626', fontSize: 10, backgroundColor: 'white' },
   gps: { width: 18, height: 18, borderRadius: 9, borderWidth: 3, borderColor: 'white', backgroundColor: '#2563eb' },
   pin: { width: 34, height: 34, borderRadius: 17, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
