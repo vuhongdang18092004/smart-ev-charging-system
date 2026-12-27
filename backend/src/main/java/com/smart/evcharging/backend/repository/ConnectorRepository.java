@@ -33,6 +33,7 @@ public interface ConnectorRepository extends JpaRepository<Connector, UUID> {
             """)
     List<StationPower> findMaximumPowers(List<UUID> stationIds);
 
+    @EntityGraph(attributePaths = "connectorType")
     List<Connector> findByStationIdOrderById(UUID stationId);
 
     @Query("select c.station.id from Connector c where c.id = :id")

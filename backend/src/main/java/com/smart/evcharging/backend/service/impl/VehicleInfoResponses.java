@@ -19,7 +19,7 @@ final class VehicleInfoResponses {
 
     static VehicleOptionResponse option(VehicleInfo v) {
         return new VehicleOptionResponse(v.getId(), v.getBrand().getId(), v.getModel(), v.getBrand().getName(),
-                v.getBatteryKwh(), v.getConsumptionKwhPerKm(), v.getAcMaxPowerKw(), v.getDcMaxPowerKw(), connectors(v));
+                v.getBatteryKwh(), v.getConsumptionKwhPerKm(), v.getAcMaxPowerKw(), v.getDcMaxPowerKw(), connectors(v), v.getRangeNedcKm());
     }
 
     private static List<VehicleConnectorTypeResponse> connectors(VehicleInfo v) {

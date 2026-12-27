@@ -107,14 +107,15 @@ test('metric grid wraps on narrow screens or large text and keeps values and uni
   assert.deepEqual(all(VehicleSpecifications({ model: { connector_types: [connector] } }), 'StatusBadge').map(t => t.label), ['CCS2 · DC']);
 });
 
-function garage() {
+function garage(initialTab = "mine") {
   const calls = [], state = [];
   let cursor, confirmation;
   const { VehiclesScreen } = feature('vehicles/screens/VehiclesScreen.tsx', {
-    react: { useState: initial => {
+    react: { useEffect: noop, useState: initial => {
       const i = cursor++;
-      return [state[i] ?? initial, value => { state[i] = value; }];
+      return [state[i] ?? (initial === "catalog" ? initialTab : initial), value => { state[i] = value; }];
     } },
+    '@tanstack/react-query': { useQuery: () => ({ data: [model], isPending: false, isError: false }) },
     'react-native': { ...native, Alert: { alert: (_, __, buttons) => { confirmation = buttons; } } },
     '@/src/store/vehicleStore': { useVehicleStore: fn => fn({ select: (...args) => calls.push(args) }) },
     '../hooks/useVehicles': { useVehicles: id => ({
@@ -154,8 +155,8 @@ test('add preserves nickname and option across theme change', () => {
   const g = garage();
   find(g.screen(),'BaseButton').onPress();
   assert.ok(find(g.screen(),'BaseButton').disabled);
-  find(g.screen(),'ChoiceChip').onPress();
-  all(g.screen(),'ChoiceChip')[1].onPress();
+  all(g.screen(),'ChoiceChip')[2].onPress();
+  all(g.screen(),'ChoiceChip')[3].onPress();
   find(g.screen(),'BaseInput').onChangeText('Xe riêng');
   mode = 'dark';
   find(g.screen(),'BaseButton').onPress();
@@ -248,4 +249,9 @@ test('home quota hides unknown counts and does not format a missing reset date',
   assert.match(find(draw(),'StatusBadge').label,/Còn 0/);
   data={total_remaining:4};
   assert.match(find(draw(),'StatusBadge').label,/Còn 4/);
+});
+
+test('catalog distinguishes models already in the driver garage', () => {
+  const g = garage('catalog');
+  assert.ok(all(g.screen(), 'BaseButton').some(button => button.label === 'Đã thêm vào xe của tôi' && button.disabled));
 });

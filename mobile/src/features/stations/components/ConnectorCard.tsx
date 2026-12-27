@@ -28,7 +28,7 @@ export function StationMetrics({ station, connectors }: StationDetail) {
 }
 
 export function ConnectorCard({ connector, index }: { connector: StationDetail['connectors'][number]; index: number }) {
-  const { status, code, power_kw: power } = connector;
+  const { status, code, connector_type_name: name } = connector;
   const label = Object.hasOwn(copy.connectorStatuses, status)
     ? copy.connectorStatuses[status as keyof typeof copy.connectorStatuses] : copy.unknownStatus;
   return <DriverCard density="compact" variant="flat">
@@ -39,8 +39,7 @@ export function ConnectorCard({ connector, index }: { connector: StationDetail['
         tone={status === 'available' ? 'success' : status === 'occupied' ? 'warning'
           : status === 'maintenance' || status === 'out_of_service' ? 'danger' : 'neutral'} />
     </View>
-    <ThemedText type="label">{power != null && Number.isFinite(power)
-      ? 'Công suất định mức · ' + copy.power(power) : copy.unknownPower}</ThemedText>
+    <ThemedText type="label">{name || 'Chưa xác định loại cổng'}</ThemedText>
   </DriverCard>;
 }
 

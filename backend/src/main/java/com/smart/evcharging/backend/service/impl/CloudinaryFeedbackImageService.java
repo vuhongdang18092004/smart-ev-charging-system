@@ -53,6 +53,10 @@ public class CloudinaryFeedbackImageService implements FeedbackImageService {
 
     @Override
     public FeedbackImageResponse upload(MultipartFile file) {
+        return upload(file, null);
+    }
+
+    public FeedbackImageResponse upload(MultipartFile file, String publicId) {
         if (file.isEmpty()) throw invalidImage();
         if (file.getSize() > MAX_BYTES) {
             throw new CustomBusinessException(ErrorCodes.FEEDBACK_IMAGE_TOO_LARGE, HttpStatus.PAYLOAD_TOO_LARGE);
@@ -69,13 +73,15 @@ public class CloudinaryFeedbackImageService implements FeedbackImageService {
             if (credentials.length != 2 || credentials[0].isBlank() || credentials[1].isBlank()) throw uploadFailed();
 
             String timestamp = Long.toString(Instant.now().getEpochSecond());
-            String signature = sign("timestamp=" + timestamp + credentials[1]);
+            String signature = sign((publicId == null ? "" : "public_id=" + publicId + "&")
+                    + "timestamp=" + timestamp + credentials[1]);
             var body = new LinkedMultiValueMap<String, Object>();
             var headers = new HttpHeaders();
             headers.setContentDisposition(ContentDisposition.formData()
                     .name("file").filename("feedback." + format).build());
             headers.setContentType(MediaType.parseMediaType("image/" + format));
             body.add("file", new HttpEntity<>(new ByteArrayResource(bytes), headers));
+            if (publicId != null) body.add("public_id", publicId);
             body.add("api_key", credentials[0]);
             body.add("timestamp", timestamp);
             body.add("signature", signature);
@@ -88,6 +94,32 @@ public class CloudinaryFeedbackImageService implements FeedbackImageService {
             return new FeedbackImageResponse(url);
         } catch (IOException | IllegalArgumentException | RestClientException exception) {
             throw uploadFailed();
+        }
+    }
+
+    public void deleteOperatorLogo(String url) {
+        if (url == null) return;
+        try {
+            URI account = URI.create(configuration);
+            String cloud = account.getHost();
+            String[] credentials = account.getUserInfo().split(":", 2);
+            if (cloud == null || credentials.length != 2) return;
+            String prefix = "https://res.cloudinary.com/" + cloud + "/image/upload/";
+            if (!url.startsWith(prefix)) return;
+            var match = java.util.regex.Pattern.compile("(?:v[0-9]+/)?(operator-logos/[0-9a-f-]{36})(?:\\.[a-zA-Z0-9]+)?")
+                    .matcher(url.substring(prefix.length()));
+            if (!match.matches()) return;
+            String publicId = match.group(1);
+            String timestamp = Long.toString(Instant.now().getEpochSecond());
+            var body = new LinkedMultiValueMap<String, String>();
+            body.add("public_id", publicId);
+            body.add("timestamp", timestamp);
+            body.add("api_key", credentials[0]);
+            body.add("signature", sign("public_id=" + publicId + "&timestamp=" + timestamp + credentials[1]));
+            client.post().uri("https://api.cloudinary.com/v1_1/{cloud}/image/destroy", cloud)
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED).body(body).retrieve().toBodilessEntity();
+        } catch (RuntimeException exception) {
+            org.slf4j.LoggerFactory.getLogger(getClass()).warn("Could not remove previous operator logo");
         }
     }
 

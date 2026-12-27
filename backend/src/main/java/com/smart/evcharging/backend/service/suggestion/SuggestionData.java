@@ -30,7 +30,14 @@ public final class SuggestionData {
     public record Matrix(List<DirectionalLegs> legs, int requestedElements) {}
     public record Port(UUID stationId, String stationName, String address, Point point,
             BigDecimal price, String stationStatus, UUID operatorId, String operatorName, UUID connectorId,
-            String connectorStatus, Double power, UUID typeId, String code, String typeName, String currentType) {}
+            String connectorStatus, Double power, UUID typeId, String code, String typeName, String currentType, String operatorLogoUrl) {
+        public Port(UUID stationId, String stationName, String address, Point point, BigDecimal price,
+                String stationStatus, UUID operatorId, String operatorName, UUID connectorId, String connectorStatus,
+                Double power, UUID typeId, String code, String typeName, String currentType) {
+            this(stationId, stationName, address, point, price, stationStatus, operatorId, operatorName,
+                    connectorId, connectorStatus, power, typeId, code, typeName, currentType, null);
+        }
+    }
     public record Projection(Point point, double distanceToRouteKm, double distanceAlongRouteKm, int segmentIndex) {}
     public record Energy(double battery, double initialSoc, double targetSoc, double reserveSoc,
             double consumption, double initialRange, double postChargeRange) {

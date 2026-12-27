@@ -139,7 +139,7 @@ export function CatalogPage<Row extends { id: string }>({
           title={secondaryAction.label}
           onClose={() => setDialog(undefined)}
         >
-          {secondaryAction.render(dialog.row, saved)}
+          {secondaryAction.render(dialog.row, saved, collection.refresh)}
         </BaseModal>
       )}
     </div>

@@ -254,6 +254,6 @@ public class CatalogServiceImpl implements CatalogService {
         return new OperatorResponse(user.getId(), user.getName(), user.getEmail(), profile.getAccessType(),
                 user.getStatus(), profile.getApiEndpoint(), sortedAllowedBrands(user)
                         .map(brand -> new BrandSummaryResponse(brand.getId(), brand.getName(), brand.getType()))
-                        .toList());
+                        .toList(), profile.getLogoUrl());
     }
 }

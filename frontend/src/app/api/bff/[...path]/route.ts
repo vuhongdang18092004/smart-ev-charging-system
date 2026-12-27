@@ -15,7 +15,7 @@ const blogPost = `blog-posts/${uuid}`;
 const station = `stations/${uuid}`;
 const knownRoutes: Record<string, RegExp> = {
   GET: new RegExp(
-    `^(?:brands|connector-types|operators(?:/${uuid}/allowed-brands)?|stations|${station}(?:/(?:reviews|reports))?|reviews/${uuid}|station-reports/${uuid}|vehicles-infor(?:/${uuid})?|blog-posts|${blogPost}|admin/(?:membership/config|payments))$`,
+    `^(?:brands|connector-types|operators(?:/me|/${uuid}/allowed-brands)?|stations|${station}(?:/(?:reviews|reports))?|reviews/${uuid}|station-reports/${uuid}|vehicles-infor(?:/${uuid})?|blog-posts|${blogPost}|admin/(?:membership/config|payments))$`,
     "i",
   ),
   POST: new RegExp(
@@ -23,12 +23,12 @@ const knownRoutes: Record<string, RegExp> = {
     "i",
   ),
   PUT: new RegExp(
-    `^(?:(?:brands|connector-types|operators|stations|connectors|reviews|vehicles-infor)/${uuid}|operators/${uuid}/allowed-brands|${blogPost})$`,
+    `^(?:(?:brands|connector-types|operators|stations|connectors|reviews|vehicles-infor)/${uuid}|operators/${uuid}/(?:allowed-brands|logo)|${blogPost})$`,
     "i",
   ),
   PATCH: /^admin\/membership\/config$/,
   DELETE: new RegExp(
-    `^(?:(?:brands|stations|connectors|reviews|vehicles-infor)/${uuid}|${station}/images/${uuid}|${blogPost})$`,
+    `^(?:operators/${uuid}/logo|(?:brands|stations|connectors|reviews|vehicles-infor)/${uuid}|${station}/images/${uuid}|${blogPost})$`,
     "i",
   ),
 };
@@ -59,7 +59,16 @@ async function proxy(
       method,
       headers: { Authorization: `Bearer ${access}` },
     };
-    if (method === "POST" || method === "PUT" || method === "PATCH") {
+    const logoUpload = method === "PUT" && new RegExp("^operators/" + uuid + "/logo$", "i").test(path);
+    if (logoUpload) {
+      if (Number(request.headers.get("content-length") ?? 0) > 6 * 1024 * 1024)
+        return failure(413, "error.invalid-request");
+      const form = await request.formData();
+      const file = form.get("file");
+      if (!(file instanceof File) || file.size > 5 * 1024 * 1024)
+        return failure(400, "error.invalid-request");
+      init.body = form;
+    } else if (method === "POST" || method === "PUT" || method === "PATCH") {
       if (
         !request.headers
           .get("content-type")

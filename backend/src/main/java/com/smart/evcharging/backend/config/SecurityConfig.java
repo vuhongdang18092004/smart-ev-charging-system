@@ -63,6 +63,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, BLOG_APPROVE, BLOG_REJECT).hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, BLOG_SUBMIT).hasRole("OPERATOR")
                         .requestMatchers(BLOG_MANAGEMENT).hasAnyRole("ADMIN", "OPERATOR")
+                        .requestMatchers("/api/operators/*/logo", "/api/operators/me").hasAnyRole("ADMIN", "OPERATOR")
+                        .requestMatchers(HttpMethod.GET, "/api/vehicle-options", "/api/vehicle-options/**").hasRole("DRIVER")
                         .requestMatchers("/api/auth/me").hasAnyRole("ADMIN", "OPERATOR", "DRIVER")
                         .requestMatchers(HttpMethod.POST, "/api/operators").denyAll()
                         .requestMatchers(HttpMethod.POST, TRIP_SUGGESTION, STATION_SUGGESTION, STATION_SUGGESTION + "/route", SAVE_TRIP, PREVIEW_TRIP, TRIP_PROGRESS).hasRole("DRIVER")
@@ -92,7 +94,7 @@ public class SecurityConfig {
 
         return base(http)
                 .securityMatcher(TRIP_SUGGESTION, STATION_SUGGESTION, STATION_SUGGESTION + "/route", SAVE_TRIP, PREVIEW_TRIP, TRIP_PROGRESS,
-                        BLOG_MANAGEMENT, "/api/brands/**", "/api/vehicles-infor/**", "/api/user-vehicles/**", "/api/vehicle-options/**")
+                        BLOG_MANAGEMENT, "/api/brands/**", "/api/vehicles-infor/**", "/api/user-vehicles/**", "/api/vehicle-options", "/api/vehicle-options/**")
                 .authenticationManager(new ProviderManager(provider))
                 .authorizeHttpRequests(rules -> rules
                         .requestMatchers(HttpMethod.POST, BLOG_APPROVE, BLOG_REJECT).hasRole("ADMIN")

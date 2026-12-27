@@ -1,5 +1,8 @@
 import { VehicleSpecifications } from '../components/VehicleSpecifications';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { vehicleService } from '../services/vehicleService';
+import type { VehicleOption } from '../types/vehicles';
 import { Alert, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { VehicleCard } from '../components/VehicleCard';
@@ -23,6 +26,20 @@ export function VehiclesScreen() {
   const driverId = state.status === 'authenticated' ? state.user.id : undefined;
   const selection = useVehicleStore((value) => value.selection);
   const select = useVehicleStore((value) => value.select);
+  const [tab, setTab] = useState<'catalog' | 'mine'>('catalog');
+  const [keyword, setKeyword] = useState('');
+  const [search, setSearch] = useState('');
+  const [brand, setBrand] = useState('');
+  const [catalogDetail, setCatalogDetail] = useState<VehicleOption>();
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(keyword.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [keyword]);
+  const catalog = useQuery({
+    queryKey: ['vehicle-catalog', search, brand],
+    queryFn: ({ signal }) => vehicleService.options(signal, { keyword: search || undefined, brandId: brand || undefined }),
+    enabled: tab === 'catalog',
+  });
   const [detailId, setDetailId] = useState<string>();
   const { data, loading, failed, detail, reload, busy, error, submit, save, remove: deleteVehicle } =
     useVehicles(detailId);
@@ -61,6 +78,42 @@ export function VehiclesScreen() {
   const models = options.filter(option => option.brand_id === form?.brand);
   return (
     <KeyboardAwareScreen insetTop={false}>
+      <View style={styles.choices}>
+        <ChoiceChip label="Danh mục xe" selected={tab === 'catalog'} onPress={() => { setTab('catalog'); setDetailId(undefined); setForm(undefined); }} />
+        <ChoiceChip label="Xe của tôi" selected={tab === 'mine'} onPress={() => { setTab('mine'); setCatalogDetail(undefined); }} />
+      </View>
+      {tab === 'catalog' && <>
+        <SectionHeader title="Danh mục xe" icon="albums-outline" />
+        <BaseInput label="Tìm theo tên xe" icon="search-outline" value={keyword} onChangeText={setKeyword} />
+        <View style={styles.choices}>
+          <ChoiceChip label="Tất cả hãng" selected={!brand} onPress={() => setBrand('')} />
+          {[...brands].map(([id, name]) => <ChoiceChip key={id} label={name} selected={brand === id} onPress={() => setBrand(id)} />)}
+        </View>
+        {catalog.isPending && <DriverResults status="loading" message={copy.loading} />}
+        {catalog.isError && <DriverResults status="error" message={copy.error} retry={() => void catalog.refetch()} />}
+        {catalogDetail && <DriverCard>
+          <SectionHeader title={vehicleDisplay(catalogDetail).title} icon="car-outline" />
+          <VehicleSpecifications model={catalogDetail} />
+          <BaseButton label="Đóng chi tiết" variant="ghost" onPress={() => setCatalogDetail(undefined)} />
+        </DriverCard>}
+        {catalog.data?.length === 0 && <DriverEmpty icon="car-outline" message="Không tìm thấy mẫu xe phù hợp." />}
+        {catalog.data?.map(model => {
+          const added = data?.vehicles.some(v => v.vehicle_info_id === model.id);
+          return <DriverCard key={model.id} density="compact">
+            <ThemedText type="cardTitle">{vehicleDisplay(model).title}</ThemedText>
+            <View style={styles.choices}>
+              <BaseButton label="Xem chi tiết" variant="outline" onPress={() => setCatalogDetail(model)} />
+              <BaseButton label={added ? 'Đã thêm vào xe của tôi' : 'Thêm vào xe của tôi'} variant="primary"
+                disabled={busy || !data || added} onPress={() => void submit(async () => {
+                  setMessage('');
+                  await save(model.id, '');
+                  setMessage(copy.saved);
+                })} />
+            </View>
+          </DriverCard>;
+        })}
+      </>}
+      {tab === 'mine' && <>
       {loading && !data && <DriverResults status="loading" message={copy.loading} />}
       {failed && <DriverResults status="error" message={copy.error} retry={reload} />}
       {!!message && <ThemedText accessibilityLiveRegion="polite">{message}</ThemedText>}
@@ -114,6 +167,7 @@ export function VehiclesScreen() {
           setMessage(copy.saved);
         })} />
         <BaseButton label={copy.cancel} disabled={busy} variant="ghost" onPress={() => setForm(undefined)} />
+      </>}
       </>}
     </KeyboardAwareScreen>
   );

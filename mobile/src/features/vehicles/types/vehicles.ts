@@ -7,6 +7,7 @@ export interface VehicleConnectorType {
 }
 
 export interface VehicleOption {
+  range_nedc_km?: number | null;
   battery_kwh?: number | null;
   consumption_kwh_per_km?: number | null;
   ac_max_power_kw?: number | null;

@@ -182,6 +182,16 @@ Hệ thống cung cấp các thông tin cơ bản của trạm như:
 
 Các thông tin khác có thể được bổ sung trong quá trình phát triển.
 
+### 4.2.1. Hiển thị cổng và đơn vị vận hành
+
+- Bản đồ hiển thị logo từ hồ sơ đơn vị vận hành khi có ảnh tải được, và dùng marker mặc định khi thiếu hoặc lỗi ảnh.
+- Chi tiết trạm trên Mobile hiển thị cổng theo số tăng dần, tên loại đầu nối và trạng thái từng cổng.
+
+### 4.2.2. Danh mục và xe cá nhân
+
+- Tài xế xem danh mục mẫu xe, tìm theo tên và lọc theo hãng, xem chi tiết và thêm mẫu vào xe cá nhân.
+- Danh sách cá nhân chỉ hiển thị xe của tài khoản hiện tại và không thêm trùng một mẫu đang hoạt động.
+
 ### 4.3. Gợi ý trạm sạc
 
 Hệ thống hỗ trợ đưa ra các trạm sạc phù hợp với nhu cầu của người sử dụng.
@@ -223,6 +233,12 @@ Chủ trạm có thể:
 - Quản lý các cổng sạc.
 - Theo dõi trạng thái các cổng.
 - Theo dõi hoạt động sạc.
+
+### 4.5.1. Logo đơn vị vận hành
+
+- Quản trị viên có thể tải lên, thay thế và xóa logo của đơn vị vận hành.
+- Đơn vị vận hành chỉ được quản lý logo hồ sơ của chính mình.
+- Hệ thống lưu URL ảnh và hỗ trợ hồ sơ hiện có chưa có logo.
 
 ### 4.6. Theo dõi và phân tích hoạt động
 

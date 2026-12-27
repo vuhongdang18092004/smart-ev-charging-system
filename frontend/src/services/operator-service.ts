@@ -55,3 +55,17 @@ export async function updateAllowedBrands(
     )
   ).data.data;
 }
+
+export async function getMyOperator() {
+  return (await axiosClient.get<ApiSuccess<Operator>>("/operators/me")).data.data;
+}
+
+export async function uploadOperatorLogo(id: string, file: File) {
+  const form = new FormData();
+  form.append("file", file);
+  return (await axiosClient.put<ApiSuccess<Operator>>("/operators/" + encodeURIComponent(id) + "/logo", form)).data.data;
+}
+
+export async function deleteOperatorLogo(id: string) {
+  return (await axiosClient.delete<ApiSuccess<Operator>>("/operators/" + encodeURIComponent(id) + "/logo")).data.data;
+}

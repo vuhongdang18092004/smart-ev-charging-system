@@ -1,5 +1,6 @@
 export interface Station {
   id: string;
+  operator_logo_url?: string | null;
   name: string;
   address: string;
   lat: number;
@@ -29,6 +30,7 @@ interface StationImage {
 interface Connector {
   id: string;
   connector_type_id: string;
+  connector_type_name?: string | null;
   code: string | null;
   power_kw: number | null;
   status: string;

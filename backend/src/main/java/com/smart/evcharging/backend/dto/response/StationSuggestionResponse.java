@@ -40,7 +40,7 @@ public record StationSuggestionResponse(@JsonInclude(JsonInclude.Include.NON_NUL
             Double totalDistanceKm, Double detourKm, Double driveTimeMin, Double chargeTimeMin, Double estimatedWaitTimeMin,
             Double totalEstimatedTimeMin, Double energyNeededKwh, Double socOnArrival, Double socOnDeparture,
             Double socAtDestination, BigDecimal estimatedCostVnd, Integer rank, Double wsmScore,
-            Criteria rawCriteria, Criteria normalizedCriteria, String feasibilityStatus, String estimationQuality) {}
+            Criteria rawCriteria, Criteria normalizedCriteria, String feasibilityStatus, String estimationQuality, String operatorLogoUrl) {}
 
     public record Metadata(int boundingBoxCompatibleCandidates, int totalCorridorCandidates, int compatibleCandidates,
             int evaluatedCandidates, int feasibleCandidates, int rankableCandidates, int returnedCandidates, boolean candidateSearchTruncated,

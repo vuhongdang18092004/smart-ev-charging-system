@@ -12,6 +12,8 @@ public interface UserVehicleRepository extends JpaRepository<UserVehicle, UUID> 
     @EntityGraph(attributePaths = {"vehicleInfo", "vehicleInfo.brand"})
     Page<UserVehicle> findByUserIdAndDeletedAtIsNull(UUID userId, Pageable pageable);
 
+    boolean existsByUserIdAndVehicleInfoIdAndDeletedAtIsNull(UUID userId, UUID vehicleInfoId);
+
     boolean existsByVehicleInfoIdAndDeletedAtIsNull(UUID vehicleInfoId);
 
     @EntityGraph(attributePaths = {"vehicleInfo", "vehicleInfo.brand"})

@@ -345,7 +345,7 @@ public class StationSuggestionServiceImpl implements StationSuggestionService {
                 r == null || r.charge().cost() == null ? null : r.charge().cost().setScale(2, RoundingMode.HALF_UP),
                 rank, ranking == null ? null : ranking.score(), ranking == null ? null : ranking.option().raw(),
                 ranking == null ? null : ranking.normalized(), r == null ? "SEQUENCE_REQUIRED" : road ? "ENERGY_FEASIBLE" : "APPROXIMATE",
-                r == null ? "CORRIDOR_PROJECTION" : road ? "ROAD_DISTANCE_ESTIMATE" : "GEOGRAPHIC_LOWER_BOUND");
+                r == null ? "CORRIDOR_PROJECTION" : road ? "ROAD_DISTANCE_ESTIMATE" : "GEOGRAPHIC_LOWER_BOUND", port.operatorLogoUrl());
     }
 
     private static Connector connector(Port p) {

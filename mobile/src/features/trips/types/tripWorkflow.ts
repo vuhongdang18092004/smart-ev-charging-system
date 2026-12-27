@@ -21,6 +21,7 @@ export type TripProgressStop = { station_id: string; connector_id?: string };
 export type TripProgressInput = Omit<TripPlanInput, 'stops' | 'source'> & { source: 'manual'; stops: TripProgressStop[] };
 
 export interface SuggestionStation {
+  operator_logo_url?: string | null;
   price_per_kwh?: number | null;
   operator_name?: string;
   operational_status?: string;

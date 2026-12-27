@@ -96,7 +96,8 @@ public class StationServiceImpl extends BaseServiceImpl<Station, UUID> implement
         Pageable stablePage = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by("name", "id"));
         var result = stations.findAll(matches, stablePage);
         var powers = maximumPowers(result.getContent());
-        return PaginatedResponse.from(result.map(station -> toStation(station, powers.get(station.getId()))));
+        var logos = operatorLogos(result.getContent());
+        return PaginatedResponse.from(result.map(station -> toStation(station, powers.get(station.getId()), logos.get(station.getOperator().getId()))));
     }
 
     private Map<UUID, BigDecimal> maximumPowers(List<Station> stations) {
@@ -124,8 +125,8 @@ public class StationServiceImpl extends BaseServiceImpl<Station, UUID> implement
         Station station = findById(id);
         requireOwner(station);
         List<ConnectorResponse> items = connectors.findByStationIdOrderById(id).stream()
-                .map(StationServiceImpl::toConnector).toList();
-        return new StationDetailResponse(toStation(station, maximumPowers(List.of(station)).get(id)), items);
+                .map(StationServiceImpl::toConnector).sorted(java.util.Comparator.comparingInt(c -> portNumber(c.code()))).toList();
+        return new StationDetailResponse(stationWithLogo(station, maximumPowers(List.of(station)).get(id)), items);
     }
 
     @Override
@@ -142,7 +143,7 @@ public class StationServiceImpl extends BaseServiceImpl<Station, UUID> implement
         List<ConnectorResponse> items = request.connectors() == null ? List.of() : request.connectors().stream()
                 .flatMap(group -> createConnectors(station, group, reservedCodes).stream()).toList();
         stations.flush();
-        return new StationDetailResponse(toStation(station), items);
+        return new StationDetailResponse(stationWithLogo(station, null), items);
     }
 
     @Override
@@ -152,7 +153,7 @@ public class StationServiceImpl extends BaseServiceImpl<Station, UUID> implement
         applyStation(station, request);
         replaceImages(station, request.images());
         stations.flush();
-        return toStation(station);
+        return stationWithLogo(station, null);
     }
 
     @Override
@@ -343,7 +344,7 @@ public class StationServiceImpl extends BaseServiceImpl<Station, UUID> implement
             connector.setStatus(Objects.requireNonNullElse(request.status(), DomainValues.DEFAULT_CONNECTOR_STATUS));
             ports.add(connector);
         }
-        return connectors.saveAll(ports).stream().map(StationServiceImpl::toConnector).toList();
+        return connectors.saveAll(ports).stream().map(StationServiceImpl::toConnector).sorted(java.util.Comparator.comparingInt(c -> portNumber(c.code()))).toList();
     }
 
     private ConnectorType findConnectorType(UUID id) {
@@ -355,24 +356,46 @@ public class StationServiceImpl extends BaseServiceImpl<Station, UUID> implement
         return new CustomBusinessException(ErrorCodes.DUPLICATE_STATION_CONNECTOR_CODE, HttpStatus.CONFLICT);
     }
 
+    private Map<UUID, String> operatorLogos(List<Station> stations) {
+        var ids = stations.stream().map(s -> s.getOperator().getId()).distinct().toList();
+        var logos = new java.util.HashMap<UUID, String>();
+        if (!ids.isEmpty()) profiles.findAllById(ids).forEach(p -> logos.put(p.getUserId(), p.getLogoUrl()));
+        return logos;
+    }
+
     private static StationResponse toStation(Station station) {
         return toStation(station, null);
     }
 
+    private StationResponse stationWithLogo(Station station, BigDecimal maxPowerKw) {
+        return toStation(station, maxPowerKw, operatorLogos(List.of(station)).get(station.getOperator().getId()));
+    }
+
     private static StationResponse toStation(Station station, BigDecimal maxPowerKw) {
+        return toStation(station, maxPowerKw, null);
+    }
+
+    private static StationResponse toStation(Station station, BigDecimal maxPowerKw, String logo) {
         return new StationResponse(station.getId(), station.getOperator().getId(),
                 station.getName(), station.getAddress(), station.getLat(), station.getLng(), station.getStatus(),
                 station.getIs24_7(), station.getOpeningTime(), station.getClosingTime(), station.getAccessType(),
                 station.getSourceUrl(), station.getLastSyncedAt(), station.getCreatedAt(), station.getUpdatedAt(),
                 station.getLocationType(), station.getParkingFeeType(), station.getAvgRating(), station.getRatingCount(),
                 station.getImages().stream().sorted(IMAGE_ORDER).map(StationServiceImpl::toImage).toList(),
-                station.getPricePerKwh(), station.getPhone(), maxPowerKw);
+                station.getPricePerKwh(), station.getPhone(), maxPowerKw, logo);
+    }
+
+    static int portNumber(String code) {
+        if (code == null) return Integer.MAX_VALUE;
+        var match = java.util.regex.Pattern.compile("(?:^#|[-#])([0-9]+)$").matcher(code);
+        if (!match.find()) return Integer.MAX_VALUE;
+        try { return Integer.parseInt(match.group(1)); } catch (NumberFormatException ex) { return Integer.MAX_VALUE; }
     }
 
     private static ConnectorResponse toConnector(Connector connector) {
         return new ConnectorResponse(connector.getId(), connector.getStation().getId(),
                 connector.getConnectorType().getId(), connector.getPowerKw(),
-                connector.getCode(), connector.getStatus());
+                connector.getCode(), connector.getStatus(), connector.getConnectorType() == null ? null : connector.getConnectorType().getName());
     }
 
     private static CustomBusinessException notFound() {

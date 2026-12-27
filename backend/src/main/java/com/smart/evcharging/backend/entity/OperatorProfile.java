@@ -21,6 +21,9 @@ public class OperatorProfile extends BaseTimestamps {
     @JoinColumn(name = "user_id")
     private UserAccount user;
 
+    @Column(name = "logo_url", length = 500)
+    private String logoUrl;
+
     @Column(name = "api_endpoint", length = 500)
     private String apiEndpoint;
 

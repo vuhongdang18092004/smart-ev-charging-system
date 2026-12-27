@@ -46,6 +46,7 @@ export interface ConnectorType {
   sort_order: number | null;
 }
 export interface Operator {
+  logo_url?: string | null;
   id: string;
   name: string;
   email: string;
@@ -56,6 +57,7 @@ export interface Operator {
 }
 
 export interface Station {
+  operator_logo_url?: string | null;
   id: string;
   operator_id: string;
   name: string;
@@ -84,6 +86,7 @@ export interface Connector {
   id: string;
   station_id: string;
   connector_type_id: string;
+  connector_type_name?: string | null;
   power_kw: number | null;
   code: string | null;
   status: ConnectorStatus;

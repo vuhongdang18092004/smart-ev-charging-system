@@ -87,6 +87,7 @@ export function ManagementShell({ children, user }: ManagementShellProps) {
           aria-label={COPY.overview}
           className="grid grid-cols-2 gap-1.5 md:grid-cols-1 md:pb-4"
         >
+          {user.role === WEB_ROLE.operator && <Link href="/operator-profile" className="rounded-xl px-3.5 py-2.5 text-sm text-slate-300 hover:text-white">Hồ sơ đơn vị</Link>}
           {links.map(({ href, label }) => {
             const active = pathname === href;
             return (

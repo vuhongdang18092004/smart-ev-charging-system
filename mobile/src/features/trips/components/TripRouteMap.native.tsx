@@ -1,5 +1,6 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { PixelRatio, Platform, StyleSheet, Text, View } from 'react-native';
+import { Image, PixelRatio, Platform, StyleSheet, Text, View } from 'react-native';
 import { Camera, type CameraRef, LineLayer, MarkerView, PointAnnotation, ShapeSource } from '@vietmap/vietmap-gl-react-native';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -98,21 +99,30 @@ const RouteMarker = memo(function RouteMarker({ marker, selected, onSelect }: {
   const foreground = selected && !marker.warning ? colors.surface : backgroundColor === colors.surface ? colors.tint : colors.onTint;
   const borderColor = selected ? colors.warning : marker.estimate === 'far' ? colors.warning
     : marker.estimate === 'unknown' ? colors.icon : marker.station ? colors.tint : colors.onTint;
-  const annotation = useAnnotationBitmap([symbol, backgroundColor, borderColor, colors.onTint].join('|'));
+  const [failedLogo, setFailedLogo] = useState<string>();
+  const [loadedLogo, setLoadedLogo] = useState<string>();
+  const showLogo = !!marker.logo && marker.logo !== failedLogo && !marker.warning;
+  const annotation = useAnnotationBitmap([symbol, backgroundColor, borderColor, colors.onTint, marker.logo, showLogo, loadedLogo].join('|'));
   return <PointAnnotation ref={annotation} id={'trip-' + id} coordinate={coordinate} onSelected={marker.station ? () => onSelect?.(id) : undefined}>
-    <View collapsable={false} accessibilityLabel={label} style={[styles.pin, selected && styles.selected, { backgroundColor, borderColor }]}>
-      <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: foreground, fontWeight: '700' }}>{symbol}</Text>
+    <View collapsable={false} accessibilityLabel={label} style={[styles.pin, selected && styles.selected, { backgroundColor: showLogo ? '#fff' : backgroundColor, borderColor }]}>
+      {showLogo ? <>
+        <Image source={{ uri: marker.logo!, cache: 'force-cache' }} resizeMode="contain" style={styles.logo}
+          onLoad={() => setLoadedLogo(marker.logo!)} onError={() => setFailedLogo(marker.logo!)} />
+        <View style={styles.bolt}><Ionicons name="flash" size={10} color="#dc2626" /></View>
+      </> : <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: foreground, fontWeight: '700' }}>{symbol}</Text>}
     </View>
   </PointAnnotation>;
 }, (prev, next) => {
   const a = prev.marker, b = next.marker;
   return prev.selected === next.selected && prev.onSelect === next.onSelect &&
-    a.id === b.id && a.symbol === b.symbol && a.label === b.label && a.station === b.station &&
+    a.id === b.id && a.logo === b.logo && a.symbol === b.symbol && a.label === b.label && a.station === b.station &&
     a.warning === b.warning && a.numbered === b.numbered && a.estimate === b.estimate &&
     a.coordinate[0] === b.coordinate[0] && a.coordinate[1] === b.coordinate[1];
 });
 
 const styles = StyleSheet.create({
+  logo: { width: 24, height: 24, borderRadius: 12 },
+  bolt: { position: 'absolute', right: -4, top: -5, color: '#dc2626', fontSize: 10, backgroundColor: 'white' },
   gps: { width: 18, height: 18, borderRadius: 9, borderWidth: 3, borderColor: 'white', backgroundColor: '#2563eb' },
   pin: { width: 34, height: 34, borderRadius: 17, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   selected: { borderWidth: 4 },

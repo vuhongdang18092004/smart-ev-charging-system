@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
 import {
   Camera, type CameraRef, type MapViewRef, MarkerView, PointAnnotation,
 } from '@vietmap/vietmap-gl-react-native';
@@ -94,9 +94,9 @@ export default memo(function StationMapCanvas(props: StationMapCanvasProps) {
   return <VietMapSurface style={initialRegion ? StyleSheet.absoluteFill : styles.map}
     mapRef={map} onRegionStart={onRegionStart ? startMove : undefined} status={status} setStatus={setStatus} onBounds={onRegionComplete ? reportBounds : undefined}>
     <Camera ref={camera} defaultSettings={defaults} />
-    {points.map(({ id, name, lat, lng, status }) => (
+    {points.map(({ id, name, lat, lng, status, operator_logo_url }) => (
       <StationMarker key={id} id={id} name={name} latitude={lat} longitude={lng} selected={id === selectedId}
-        maintenance={status === 'maintenance'} custom={!!initialRegion} onSelect={onSelect} />
+        logo={operator_logo_url} maintenance={status === 'maintenance'} custom={!!initialRegion} onSelect={onSelect} />
     ))}
     {location && <MarkerView coordinate={location} allowOverlap>
       <View pointerEvents="none" accessibilityLabel="Vị trí của tôi" style={[styles.gps, { backgroundColor: colors.tint }]} />
@@ -104,9 +104,9 @@ export default memo(function StationMapCanvas(props: StationMapCanvasProps) {
   </VietMapSurface>;
 });
 
-const StationMarker = memo(function StationMarker({ id, name, latitude, longitude, selected, maintenance, custom,
+const StationMarker = memo(function StationMarker({ id, name, latitude, longitude, selected, maintenance, custom, logo,
   onSelect }: { latitude: number; longitude: number; id: string; name: string; selected: boolean; maintenance: boolean;
-    custom: boolean; onSelect: StationMapCanvasProps['onSelect'] }) {
+    custom: boolean; logo?: string | null; onSelect: StationMapCanvasProps['onSelect'] }) {
   const colors = Colors[useColorScheme()];
   const coordinate = useMemo<MapPoint>(() => [longitude, latitude], [latitude, longitude]);
   const accent = maintenance ? colors.warning : colors.tint;
@@ -114,11 +114,18 @@ const StationMarker = memo(function StationMarker({ id, name, latitude, longitud
   const borderColor = custom ? accent : colors.onTint;
   const iconColor = selected || !custom ? colors.onTint : accent;
   useEffect(() => { countDiscovery('marker'); });
-  const annotation = useAnnotationBitmap([backgroundColor, borderColor, iconColor, maintenance, custom].join('|'), countRefresh);
+  const [failedLogo, setFailedLogo] = useState<string>();
+  const [loadedLogo, setLoadedLogo] = useState<string>();
+  const showLogo = !!logo && failedLogo !== logo;
+  const annotation = useAnnotationBitmap([backgroundColor, borderColor, iconColor, maintenance, custom, logo, showLogo, loadedLogo].join('|'), countRefresh);
 
   return <PointAnnotation ref={annotation} id={id} coordinate={coordinate} onSelected={() => onSelect(id)}>
-    <View collapsable={false} accessibilityLabel={name} style={[styles.marker, { backgroundColor, borderColor }]}>
-      <Ionicons name={!custom ? 'location' : maintenance ? 'construct-outline' : 'flash-outline'} size={16} color={iconColor} />
+    <View collapsable={false} accessibilityLabel={name} style={[styles.marker, { backgroundColor: showLogo ? '#ffffff' : backgroundColor, borderColor: showLogo ? colors.tint : borderColor }]}>
+      {showLogo ? <>
+        <Image source={{ uri: logo, cache: 'force-cache' }} resizeMode="contain" style={styles.logo}
+          onLoad={() => setLoadedLogo(logo)} onError={() => setFailedLogo(logo)} />
+        <View style={styles.bolt}><Ionicons name="flash" size={10} color="#dc2626" /></View>
+      </> : <Ionicons name={!custom ? 'location' : maintenance ? 'construct-outline' : 'flash-outline'} size={16} color={iconColor} />}
     </View>
   </PointAnnotation>;
 });
@@ -126,5 +133,7 @@ const StationMarker = memo(function StationMarker({ id, name, latitude, longitud
 const styles = StyleSheet.create({
   map: { width: '100%', height: 380 },
   marker: { width: 29, height: 29, borderRadius: radius.pill, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  logo: { width: 21, height: 21, borderRadius: 11 },
+  bolt: { position: 'absolute', right: -5, top: -5, backgroundColor: 'white', borderRadius: 8 },
   gps: { width: 22, height: 22, borderRadius: radius.pill, borderWidth: 3, borderColor: '#fff' },
 });

@@ -77,7 +77,6 @@ function BatterySlider({ tone, label, value, max, onChange }: {
           size={sizing.icon} color={pair.foreground} />
         <View style={{ flexGrow: 1, flexBasis: 100 }}>
           <ThemedText type="label" style={{ color: pair.foreground }}>{label}</ThemedText>
-          {current && <ThemedText type="caption" style={{ color: pair.foreground }}>Bạn tự nhập</ThemedText>}
         </View>
         <ThemedText type={current ? 'metricLarge' : 'metric'} style={{ color: pair.foreground }}>{value}%</ThemedText>
       </View>

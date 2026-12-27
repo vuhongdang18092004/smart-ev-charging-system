@@ -82,12 +82,13 @@ test('station statuses come from the station, never from port availability', () 
   }
 });
 
-test('connector snapshot preserves code, nominal power and independent status without inferring AC/DC', () => {
+test('connector snapshot preserves code, connector name and independent status', () => {
   for (const [status,tone] of Object.entries({available:'success',occupied:'warning',maintenance:'danger',out_of_service:'danger',unknown:'neutral'})) {
-    const card = ConnectorCard({ connector:{code:'P01',power_kw:22,status},index:0 });
+    const card = ConnectorCard({ connector:{code:'P01',power_kw:22,connector_type_name:'CCS2',status},index:0 });
     assert.equal(find(card,'StatusBadge').tone,tone);
     assert.ok(find(card,'StatusBadge').label);
-    assert.match(contents(card),/P01.*22 kW/);
+    assert.match(contents(card),/P01.*CCS2/);
+    assert.doesNotMatch(contents(card),/Công suất định mức|22 kW/);
     assert.doesNotMatch(contents(card),/AC|DC/);
   }
   assert.doesNotMatch(contents(ConnectorCard({connector:{},index:1})),/0 kW/);

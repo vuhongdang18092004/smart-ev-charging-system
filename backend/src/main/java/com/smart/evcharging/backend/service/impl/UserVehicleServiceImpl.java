@@ -46,7 +46,13 @@ public class UserVehicleServiceImpl implements UserVehicleService {
     @Transactional
     public UserVehicleResponse create(String email, UserVehicleRequest request) {
         UserVehicle vehicle = new UserVehicle();
-        vehicle.setUser(driver(email));
+        var driver = driver(email);
+        users.lockByIdAndRole(driver.getId(), DomainValues.DRIVER)
+                .orElseThrow(() -> new CustomBusinessException(ErrorCodes.DRIVER_REQUIRED, HttpStatus.FORBIDDEN));
+        if (vehicles.existsByUserIdAndVehicleInfoIdAndDeletedAtIsNull(driver.getId(), request.vehicleInfoId())) {
+            throw new CustomBusinessException(ErrorCodes.CONFLICT, HttpStatus.CONFLICT);
+        }
+        vehicle.setUser(driver);
         vehicle.setVehicleInfo(activeOption(request.vehicleInfoId()));
         applyName(vehicle, request.name());
         return toResponse(vehicles.saveAndFlush(vehicle));
@@ -57,6 +63,11 @@ public class UserVehicleServiceImpl implements UserVehicleService {
     public UserVehicleResponse update(String email, UUID id, UserVehicleRequest request) {
         UserVehicle vehicle = lockOwned(email, id);
         if (!vehicle.getVehicleInfo().getId().equals(request.vehicleInfoId())) {
+            users.lockByIdAndRole(vehicle.getUser().getId(), DomainValues.DRIVER)
+                    .orElseThrow(() -> new CustomBusinessException(ErrorCodes.DRIVER_REQUIRED, HttpStatus.FORBIDDEN));
+            if (vehicles.existsByUserIdAndVehicleInfoIdAndDeletedAtIsNull(vehicle.getUser().getId(), request.vehicleInfoId())) {
+                throw new CustomBusinessException(ErrorCodes.CONFLICT, HttpStatus.CONFLICT);
+            }
             vehicle.setVehicleInfo(activeOption(request.vehicleInfoId()));
         }
         if (request.name() != null) applyName(vehicle, request.name());

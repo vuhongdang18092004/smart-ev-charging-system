@@ -19,7 +19,9 @@ public class VehicleOptionController extends BaseController {
     private final VehicleInfoService service;
 
     @GetMapping
-    public ResponseEntity<ApiResponse<PaginatedResponse<VehicleOptionResponse>>> list(Pageable pageable) {
-        return ok(service.options(pageable));
+    public ResponseEntity<ApiResponse<PaginatedResponse<VehicleOptionResponse>>> list(Pageable pageable,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) String keyword,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) java.util.UUID brandId) {
+        return ok(service.options(pageable, keyword, brandId));
     }
 }

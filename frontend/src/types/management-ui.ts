@@ -57,7 +57,7 @@ export interface CatalogPageProps<Row> {
 
 interface CatalogSecondaryAction<Row> {
   label: string;
-  render: (row: Row, onSuccess: () => void) => ReactNode;
+  render: (row: Row, onSuccess: () => void, refresh: () => void) => ReactNode;
 }
 
 export type CatalogDialog<Row> =

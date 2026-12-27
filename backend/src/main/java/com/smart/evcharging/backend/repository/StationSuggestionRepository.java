@@ -83,7 +83,7 @@ public class StationSuggestionRepository {
     private List<Port> ports(Trip trip, Bounds bounds, UUID connectorId, UUID stationId) {
         return jdbc.sql("""
                 select s.id as station_id,s.name,s.address,s.lat,s.lng,s.price_per_kwh,s.status as station_status,
-                       u.id as operator_id,u.name as operator_name,c.id as connector_id,
+                       u.id as operator_id,u.name as operator_name,op.logo_url as operator_logo_url,c.id as connector_id,
                        c.status as connector_status,c.power_kw,ct.id as connector_type_id,
                        ct.code,ct.name as type_name,ct.current_type
                 from stations s
@@ -117,7 +117,7 @@ public class StationSuggestionRepository {
                         r.getString("station_status"), r.getObject("operator_id", UUID.class), r.getString("operator_name"),
                         r.getObject("connector_id", UUID.class), r.getString("connector_status"),
                         decimal(r, "power_kw"), r.getObject("connector_type_id", UUID.class),
-                        r.getString("code"), r.getString("type_name"), r.getString("current_type")
+                        r.getString("code"), r.getString("type_name"), r.getString("current_type"), r.getString("operator_logo_url")
                 )).list();
     }
     private static Double decimal(java.sql.ResultSet row, String column) throws java.sql.SQLException {

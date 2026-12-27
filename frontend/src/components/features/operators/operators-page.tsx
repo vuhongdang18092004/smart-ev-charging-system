@@ -23,6 +23,7 @@ import {
 } from "@/services/operator-service";
 import { valueOptions } from "@/utils/management-options";
 import { CatalogPage } from "../management/catalog-page";
+import { OperatorLogoForm } from "./operator-logo-form";
 import { AllowedBrandsForm } from "./allowed-brands-form";
 
 export function OperatorsPage() {
@@ -43,9 +44,12 @@ export function OperatorsPage() {
         )
       }
       secondaryAction={{
-        label: COPY.allowedBrands,
-        render: (row, onSuccess) => (
-          <AllowedBrandsForm operatorId={row.id} onSuccess={onSuccess} />
+        label: "Logo và hãng",
+        render: (row, onSuccess, refresh) => (
+          <div className="grid gap-5">
+            <OperatorLogoForm operator={row} onSaved={refresh} />
+            <AllowedBrandsForm operatorId={row.id} onSuccess={onSuccess} />
+          </div>
         ),
       }}
       fields={(row) => (

@@ -11,5 +11,5 @@ public interface VehicleInfoService {
     PaginatedResponse<VehicleInfoResponse> list(Pageable pageable, String keyword, UUID brandId);
     VehicleInfoResponse update(UUID id, VehicleInfoRequest request);
     void delete(UUID id);
-    PaginatedResponse<VehicleOptionResponse> options(Pageable pageable);
+    PaginatedResponse<VehicleOptionResponse> options(Pageable pageable, String keyword, UUID brandId);
 }

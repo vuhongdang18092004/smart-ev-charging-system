@@ -57,9 +57,16 @@ public class VehicleInfoServiceImpl extends BaseServiceImpl<VehicleInfo, UUID> i
     }
 
     @Override
-    public PaginatedResponse<VehicleOptionResponse> options(Pageable pageable) {
-        return PaginatedResponse.from(findAll(ordered(pageable))
-                .map(VehicleInfoResponses::option));
+    public PaginatedResponse<VehicleOptionResponse> options(Pageable pageable, String keyword, UUID brandId) {
+        return PaginatedResponse.from(vehicles.findAll((root, query, cb) -> {
+            var filters = cb.isNull(root.get("deletedAt"));
+            if (brandId != null) filters = cb.and(filters, cb.equal(root.get("brand").get("id"), brandId));
+            if (keyword != null && !keyword.isBlank()) {
+                filters = cb.and(filters, cb.gt(cb.locate(cb.lower(root.get("model")),
+                        keyword.strip().toLowerCase(java.util.Locale.ROOT)), 0));
+            }
+            return filters;
+        }, ordered(pageable)).map(VehicleInfoResponses::option));
     }
 
     @Override

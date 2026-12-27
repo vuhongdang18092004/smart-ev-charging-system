@@ -21,6 +21,23 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 @RequestMapping("/api/operators")
 public class OperatorController extends BaseController {
     private final CatalogService service;
+    private final com.smart.evcharging.backend.service.impl.OperatorLogoService logos;
+
+    @GetMapping("/me")
+    public ResponseEntity<ApiResponse<OperatorResponse>> self() {
+        return ok(logos.self());
+    }
+
+    @PutMapping(value = "/{id}/logo", consumes = "multipart/form-data")
+    public ResponseEntity<ApiResponse<OperatorResponse>> logo(@PathVariable UUID id,
+            @RequestPart("file") org.springframework.web.multipart.MultipartFile file) {
+        return ok(logos.change(id, file));
+    }
+
+    @DeleteMapping("/{id}/logo")
+    public ResponseEntity<ApiResponse<OperatorResponse>> deleteLogo(@PathVariable UUID id) {
+        return ok(logos.change(id, null));
+    }
 
     @GetMapping
     public ResponseEntity<ApiResponse<List<OperatorResponse>>> list() {

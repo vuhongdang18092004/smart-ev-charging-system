@@ -42,6 +42,7 @@ function StationDetails({ id, userId }: { id: string; userId: string }) {
     return <DriverScreen insetTop={false}><DriverResults status={resource.status} retry={retry} /></DriverScreen>;
   }
   const { station, connectors } = resource.data;
+  const orderedConnectors = [...connectors].sort((a, b) => portNumber(a.code) - portNumber(b.code));
   const images = [...station.images].sort((a, b) => Number(b.is_primary) - Number(a.is_primary) || a.sort_order - b.sort_order);
   const gallery = images.map((image) => ({ uri: image.url, label: image.caption ?? station.name }));
   const hours = station.is_24_7 ? DRIVER_COPY.alwaysOpen : station.opening_time && station.closing_time
@@ -76,7 +77,7 @@ function StationDetails({ id, userId }: { id: string; userId: string }) {
       </DriverCard>
       <SectionHeader title={DRIVER_COPY.connectors} icon="hardware-chip-outline" />
       {!connectors.length && <DriverEmpty icon="flash-outline" message={DRIVER_COPY.emptyConnectors} />}
-      {connectors.map((connector, index) => <ConnectorCard key={connector.id} connector={connector} index={index} />)}
+      {orderedConnectors.map((connector, index) => <ConnectorCard key={connector.id} connector={connector} index={index} />)}
       <StationReviews key={id} stationId={id} userId={userId} onWriteReview={() => openFeedback('review')} />
       <BaseButton label="Báo cáo sự cố trạm" icon="warning-outline" variant="destructiveSoft" onPress={() => openFeedback('report')} />
     </DriverScreen>
@@ -89,3 +90,8 @@ const styles = StyleSheet.create({
   gallery: { gap: spacing.md },
   image: { width: 260, height: 160, borderRadius: radius.card },
 });
+
+function portNumber(code: string | null) {
+  const match = code?.match(/(?:^#|[-#])([0-9]+)$/);
+  return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
+}

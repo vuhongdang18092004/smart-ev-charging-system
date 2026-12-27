@@ -51,7 +51,7 @@ export function tripMapGeometry({ points, estimates, extension, previewStationId
   const blocked = mapBounds();
   if (rejectedStationId) lines.find(line => line.id === 'beyond')?.shape.coordinates.forEach(blocked.include);
   Object.assign(bounds, pathBounds);
-  const markers: { id: string; coordinate: MapPoint; label: string; symbol: string; station?: boolean; warning?: boolean; estimate?: 'near' | 'far' | 'unknown'; numbered?: boolean }[] = [];
+  const markers: { id: string; coordinate: MapPoint; label: string; symbol: string; logo?: string | null; station?: boolean; warning?: boolean; estimate?: 'near' | 'far' | 'unknown'; numbered?: boolean }[] = [];
   const order = new Map(stops?.map(({ station_id }, index) => [station_id, index + 1]));
   const seen = new Set<string>();
   for (const station of stations ?? []) {
@@ -61,7 +61,7 @@ export function tripMapGeometry({ points, estimates, extension, previewStationId
     seen.add(id);
     const coordinate: MapPoint = [longitude, latitude];
     const estimate = estimates?.get(id)?.state;
-    markers.push({ id, coordinate, station: true, estimate,
+    markers.push({ id, coordinate, station: true, estimate, logo: station.operator_logo_url,
       warning: id === rejectedStationId, numbered: !!index && id !== rejectedStationId,
       symbol: id === rejectedStationId ? '×' : id === pendingStationId ? '…' : index ? String(index)
         : estimate === 'unknown' ? '?' : estimate === 'far' ? '≈' : station.rank != null ? '⚡' + station.rank : '⚡',

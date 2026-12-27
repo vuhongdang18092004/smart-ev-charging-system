@@ -11,6 +11,7 @@ const station = z.looseObject({
   ...coordinatesSchema.partial().shape,
   price_per_kwh: z.number().nullable().optional(),
   operator_name: z.string().optional(),
+  operator_logo_url: z.string().nullable().optional(),
   operational_status: z.string().optional(),
   compatible_connector_count: z.number().int().optional(),
   available_compatible_connector_count: z.number().int().optional(),

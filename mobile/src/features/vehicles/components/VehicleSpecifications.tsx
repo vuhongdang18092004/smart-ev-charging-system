@@ -27,6 +27,8 @@ export function VehicleMetrics({ model, summary = false }: { model?: VehicleOpti
 export function VehicleSpecifications({ model }: { model: VehicleOption }) {
   return <>
     <VehicleMetrics model={model} />
+    {model.range_nedc_km != null && <MetricTile density="compact" icon="map-outline" tone="info"
+      label="Phạm vi NEDC" value={vehicleNumber(model.range_nedc_km)} unit="km" />}
     <SectionHeader title={copy.connectors} icon="hardware-chip-outline" />
     <View style={styles.grid}>
       {model.connector_types?.length ? model.connector_types.map(connector =>
