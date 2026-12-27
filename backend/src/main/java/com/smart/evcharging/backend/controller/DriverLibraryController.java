@@ -39,4 +39,9 @@ public class DriverLibraryController extends BaseController {
     public ResponseEntity<?> trip(Principal user, @PathVariable UUID id) {
         return ok(savedTripDetails.find(library.driver(user.getName()), id));
     }
+    @DeleteMapping("/saved-trips/{id}")
+    public ResponseEntity<Void> deleteTrip(Principal user, @PathVariable UUID id) {
+        library.deleteTrip(library.driver(user.getName()), id);
+        return ResponseEntity.noContent().build();
+    }
 }
