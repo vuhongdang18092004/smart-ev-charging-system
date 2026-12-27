@@ -34,6 +34,15 @@ public class OperatorController extends BaseController {
         return ok(logos.change(id, file));
     }
 
+    public record LogoUrlRequest(@jakarta.validation.constraints.NotBlank
+            @jakarta.validation.constraints.Size(max = 500) String url) {}
+
+    @PutMapping(value = "/{id}/logo", consumes = "application/json")
+    public ResponseEntity<ApiResponse<OperatorResponse>> logoUrl(@PathVariable UUID id,
+            @Valid @RequestBody LogoUrlRequest request) {
+        return ok(logos.changeUrl(id, request.url().strip()));
+    }
+
     @DeleteMapping("/{id}/logo")
     public ResponseEntity<ApiResponse<OperatorResponse>> deleteLogo(@PathVariable UUID id) {
         return ok(logos.change(id, null));

@@ -59,7 +59,8 @@ async function proxy(
       method,
       headers: { Authorization: `Bearer ${access}` },
     };
-    const logoUpload = method === "PUT" && new RegExp("^operators/" + uuid + "/logo$", "i").test(path);
+    const logoUpload = method === "PUT" && new RegExp("^operators/" + uuid + "/logo$", "i").test(path)
+      && request.headers.get("content-type")?.toLowerCase().startsWith("multipart/form-data");
     if (logoUpload) {
       if (Number(request.headers.get("content-length") ?? 0) > 6 * 1024 * 1024)
         return failure(413, "error.invalid-request");

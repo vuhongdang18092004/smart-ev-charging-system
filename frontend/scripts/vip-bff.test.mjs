@@ -48,3 +48,18 @@ test("OPERATOR and invalid origin cannot reach VIP admin upstream", async () => 
   assert.equal((await crossOrigin.PATCH(request("PATCH"), params("admin/membership/config"))).status, 403);
   assert.equal(operator.calls.length + crossOrigin.calls.length, 0);
 });
+
+test("operator logo BFF forwards JSON URLs and multipart files", async () => {
+  const bff = route("operator");
+  const id = "10000000-0000-4000-8000-000000000001";
+  const json = request("PUT");
+  json.text = async () => '{"url":"https://example.test/logo.png"}';
+  assert.equal((await bff.PUT(json, params("operators/" + id + "/logo"))).status, 200);
+  assert.equal(bff.calls[0][1].body, '{"url":"https://example.test/logo.png"}');
+  const data = new FormData();
+  data.set("file", new File(["image"], "logo.png", { type: "image/png" }));
+  const multipart = { method: "PUT", headers: new Headers({ "Content-Type": "multipart/form-data; boundary=test" }),
+    nextUrl: { search: "" }, formData: async () => data };
+  assert.equal((await bff.PUT(multipart, params("operators/" + id + "/logo"))).status, 200);
+  assert.equal(bff.calls[1][1].body, data);
+});

@@ -32,6 +32,26 @@ public class OperatorLogoService {
 
     @Transactional
     public OperatorResponse change(UUID id, MultipartFile file) {
+        var profile = authorizedProfile(id);
+        String next = file == null ? null : images.upload(file, "operator-logos/" + UUID.randomUUID()).url();
+        return saveLogo(profile, next, file != null);
+    }
+
+    @Transactional
+    public OperatorResponse changeUrl(UUID id, String url) {
+        try {
+            var uri = java.net.URI.create(url);
+            if (url.length() > 500 || uri.getHost() == null || uri.getUserInfo() != null
+                    || !("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))) {
+                throw new IllegalArgumentException();
+            }
+        } catch (IllegalArgumentException | NullPointerException ex) {
+            throw new CustomBusinessException(ErrorCodes.INVALID_REQUEST, HttpStatus.BAD_REQUEST);
+        }
+        return saveLogo(authorizedProfile(id), url, false);
+    }
+
+    private com.smart.evcharging.backend.entity.OperatorProfile authorizedProfile(UUID id) {
         var auth = SecurityContextHolder.getContext().getAuthentication();
         boolean admin = auth != null && auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
         if (!admin) {
@@ -40,14 +60,20 @@ public class OperatorLogoService {
                     .noneMatch(a -> a.getAuthority().equals("ROLE_OPERATOR"))) throw failure(HttpStatus.FORBIDDEN);
         }
         users.lockByIdAndRole(id, DomainValues.OPERATOR).orElseThrow(() -> failure(HttpStatus.NOT_FOUND));
-        var profile = profiles.findById(id).orElseThrow(() -> failure(HttpStatus.NOT_FOUND));
+        return profiles.findById(id).orElseThrow(() -> failure(HttpStatus.NOT_FOUND));
+    }
+
+    private OperatorResponse saveLogo(com.smart.evcharging.backend.entity.OperatorProfile profile,
+            String next, boolean uploaded) {
         String previous = profile.getLogoUrl();
-        String next = file == null ? null : images.upload(file, "operator-logos/" + UUID.randomUUID()).url();
+        if (java.util.Objects.equals(previous, next)) return response(profile);
+        boolean shared = previous != null && profiles.existsByLogoUrlAndUserIdNot(previous, profile.getUserId());
         profile.setLogoUrl(next);
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override public void afterCompletion(int status) {
-                if (status == STATUS_COMMITTED) images.deleteOperatorLogo(previous);
-                else images.deleteOperatorLogo(next);
+                if (status == STATUS_COMMITTED) {
+                    if (!shared) images.deleteOperatorLogo(previous);
+                } else if (uploaded) images.deleteOperatorLogo(next);
             }
         });
         return response(profile);

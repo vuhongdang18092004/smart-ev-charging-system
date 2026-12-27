@@ -1,10 +1,13 @@
+server:
+  port: ${PORT:8080}
+
 spring:
   servlet:
     multipart:
       max-file-size: 5MB
       max-request-size: 6MB
   flyway:
-    enabled: ${FLYWAY_ENABLED:false}
+    enabled: ${FLYWAY_ENABLED:true}
     baseline-on-migrate: false
   mail:
     host: ${MAIL_HOST:smtp.gmail.com}

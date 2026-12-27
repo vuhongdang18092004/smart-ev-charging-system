@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef, useState } from "react";
 import { BaseInput } from "@/components/base/base-input";
 import { BaseSelect } from "@/components/base/base-select";
 import {
@@ -20,14 +21,23 @@ import {
   inviteOperator,
   getOperators,
   updateOperator,
+  uploadOperatorLogo,
+  deleteOperatorLogo,
+  setOperatorLogoUrl,
 } from "@/services/operator-service";
+import { ApiError } from "@/lib/api-error";
+import { errorMessage } from "@/utils/form-errors";
 import { valueOptions } from "@/utils/management-options";
 import { CatalogPage } from "../management/catalog-page";
-import { OperatorLogoForm } from "./operator-logo-form";
+import { OperatorLogoFields, readLogoChange } from "./operator-logo-fields";
 import { AllowedBrandsForm } from "./allowed-brands-form";
 
 export function OperatorsPage() {
+  const [notice, setNotice] = useState("");
+  const savedDetails = useRef<{ id: string; fingerprint: string } | undefined>(undefined);
   return (
+    <div className="grid gap-3">
+    {notice && <p role="status" className="text-sm text-brand-ink">{notice}</p>}
     <CatalogPage
       title={COPY.operators}
       description={COPY.operatorDescription}
@@ -37,20 +47,28 @@ export function OperatorsPage() {
         inviteOperator(inviteOperatorSchema.parse(Object.fromEntries(form)))
       }
       editTitle={COPY.editOperator}
-      update={(row, form) =>
-        updateOperator(
-          row.id,
-          updateOperatorSchema.parse(Object.fromEntries(form)),
-        )
-      }
+      update={async (row, form) => {
+        setNotice("");
+        const details = updateOperatorSchema.parse(Object.fromEntries(form));
+        const logo = readLogoChange(form);
+        const fingerprint = JSON.stringify(details);
+        if (savedDetails.current?.id !== row.id || savedDetails.current.fingerprint !== fingerprint) {
+          await updateOperator(row.id, details);
+          savedDetails.current = { id: row.id, fingerprint };
+        }
+        try {
+          if (logo.kind === "file") await uploadOperatorLogo(row.id, logo.file);
+          else if (logo.kind === "url" && logo.url !== row.logo_url) await setOperatorLogoUrl(row.id, logo.url);
+          else if (logo.kind === "remove") await deleteOperatorLogo(row.id);
+        } catch (cause) {
+          throw new ApiError("Thông tin đơn vị đã lưu. Logo chưa lưu. " + errorMessage(cause), undefined, undefined, cause);
+        }
+        savedDetails.current = undefined;
+        setNotice("Đã cập nhật đơn vị vận hành.");
+      }}
       secondaryAction={{
-        label: "Logo và hãng",
-        render: (row, onSuccess, refresh) => (
-          <div className="grid gap-5">
-            <OperatorLogoForm operator={row} onSaved={refresh} />
-            <AllowedBrandsForm operatorId={row.id} onSuccess={onSuccess} />
-          </div>
-        ),
+        label: "Hãng cho phép",
+        render: (row, onSuccess) => <AllowedBrandsForm operatorId={row.id} onSuccess={onSuccess} />,
       }}
       fields={(row) => (
         <>
@@ -111,6 +129,7 @@ export function OperatorsPage() {
                 maxLength={CATALOG_LIMITS.url}
                 defaultValue={row?.api_endpoint ?? ""}
               />
+              <OperatorLogoFields current={row.logo_url} />
             </>
           )}
         </>
@@ -148,5 +167,6 @@ export function OperatorsPage() {
         },
       ]}
     />
+    </div>
   );
 }

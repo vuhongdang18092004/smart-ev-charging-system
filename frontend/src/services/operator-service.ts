@@ -69,3 +69,7 @@ export async function uploadOperatorLogo(id: string, file: File) {
 export async function deleteOperatorLogo(id: string) {
   return (await axiosClient.delete<ApiSuccess<Operator>>("/operators/" + encodeURIComponent(id) + "/logo")).data.data;
 }
+
+export async function setOperatorLogoUrl(id: string, url: string) {
+  return (await axiosClient.put<ApiSuccess<Operator>>("/operators/" + encodeURIComponent(id) + "/logo", { url })).data.data;
+}
