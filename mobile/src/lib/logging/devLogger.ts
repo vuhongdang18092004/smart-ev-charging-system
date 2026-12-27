@@ -28,7 +28,7 @@ const enumStrings = new Set([
   'NEARBY', 'NO_CHARGE_REQUIRED', 'SINGLE_STOP_POSSIBLE', 'MULTI_STOP_REQUIRED',
   'NO_FEASIBLE_SINGLE_STOP', 'INSUFFICIENT_INITIAL_RANGE',
   'http', 'backend', 'backend-validation', 'configuration', 'network', 'timeout', 'canceled',
-  'input-validation', 'response-validation', 'unexpected',
+  'input-validation', 'response-validation', 'unexpected', 'not-found', 'conflict', 'server',
   'suggest', 'preview', 'save', 'query', 'mutation',
   'plan-invalid', 'preview-expired', 'fallback', 'local-message', 'manual', 'suggested',
   'ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT', 'ERR_CANCELED', 'ERR_BAD_RESPONSE', 'ERR_BAD_REQUEST',

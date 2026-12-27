@@ -92,6 +92,7 @@ public class SavedTripDetailRepository {
     }
 
     private static Double number(java.sql.ResultSet r, String column) throws java.sql.SQLException {
-        return r.getObject(column, Double.class);
+        java.math.BigDecimal value = r.getBigDecimal(column);
+        return value == null ? null : value.doubleValue();
     }
 }

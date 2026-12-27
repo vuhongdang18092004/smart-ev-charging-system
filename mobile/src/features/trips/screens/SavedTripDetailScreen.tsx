@@ -8,7 +8,11 @@ import { axiosClient } from '@/src/lib/api/axiosClient';
 import type { ApiSuccess } from '@/src/types/api';
 import { savedTripDetailSchema } from '../schemas/savedTripDetail';
 import { SavedTripMap } from '../components/SavedTripMap';
+import { ApiError } from '@/src/lib/api/apiError';
+import { createDevLogger } from '@/src/lib/logging/devLogger';
+import { SavedTripDataError, savedTripDetailErrorKind, savedTripDetailErrorMessages } from '../utils/savedTripDetailError';
 
+const log = createDevLogger('SavedTripDetail');
 const format = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
 const metric = (value: number | null | undefined, unit: string) =>
   value == null ? 'Chưa có dữ liệu' : format.format(value) + ' ' + unit;
@@ -16,13 +20,19 @@ const metric = (value: number | null | undefined, unit: string) =>
 export function SavedTripDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const query = useQuery({
-    queryKey: ['saved-trip-detail', id], enabled: !!id && typeof id === 'string',
+    queryKey: ['saved-trip-detail', id], enabled: !!id && typeof id === 'string', retry: false,
     queryFn: async ({ signal }) => {
-      const { data } = await axiosClient.get<ApiSuccess<unknown>>('/v1/saved-trips/' + encodeURIComponent(id), { signal });
-      if (!data.success) throw new Error('Không tải được hành trình');
-      const detail = savedTripDetailSchema.parse(data.data);
-      if (detail.id !== id) throw new Error('ID hành trình không khớp');
-      return detail;
+      try {
+        const { data } = await axiosClient.get<ApiSuccess<unknown>>('/v1/saved-trips/' + encodeURIComponent(id), { signal });
+        if (!data?.success) throw new SavedTripDataError();
+        const detail = savedTripDetailSchema.parse(data.data);
+        if (detail.id !== id) throw new SavedTripDataError();
+        return detail;
+      } catch (error) {
+        log.warn('detail load failed', { kind: savedTripDetailErrorKind(error),
+          status: error instanceof ApiError ? error.status : undefined });
+        throw error;
+      }
     },
   });
   const trip = query.data;
@@ -31,7 +41,9 @@ export function SavedTripDetailScreen() {
     <BaseButton variant="outline" label="Về danh sách" onPress={() => router.back()} />
     {query.isPending && !!id && <ActivityIndicator accessibilityLabel="Đang tải hành trình" />}
     {(query.isError || !id) && <DriverCard>
-      <ThemedText accessibilityRole="alert">Không tìm thấy hoặc không tải được hành trình.</ThemedText>
+      <ThemedText accessibilityRole="alert">{query.isError
+        ? savedTripDetailErrorMessages[savedTripDetailErrorKind(query.error)]
+        : savedTripDetailErrorMessages['not-found']}</ThemedText>
       {!!id && <BaseButton label="Thử lại" onPress={() => void query.refetch()} />}
     </DriverCard>}
     {trip && <>
