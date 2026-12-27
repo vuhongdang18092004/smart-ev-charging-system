@@ -16,6 +16,7 @@ import { useVipPlan } from '../hooks';
 import { checkoutLink, fulfilled, pollable } from '../payment-state';
 import { membershipService, paymentError } from '../service';
 import type { Payment } from '../types';
+import { ContextHelp } from '@/src/features/help/HelpScreens';
 
 export function PaymentScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -88,6 +89,7 @@ function PaymentOrder({ id }: { id: string }) {
   const url = checkoutLink(order?.checkout_url);
 
   return <DriverScreen insetTop={false}>
+    <ContextHelp category="payment" />
     {!order ? <DriverResults status={query.isError ? 'error' : 'loading'} retry={() => void check()} /> : <DriverCard variant="outlined">
       <PaymentBadge order={order} />
       <ThemedText type="label">ChargeOps VIP · PayOS</ThemedText>

@@ -68,6 +68,9 @@ function RootNavigator() {
               <Stack.Screen name="saved-trips/[id]" options={{ title: "Chi tiết hành trình" }} />
               <Stack.Screen name="trip-suggestion-results" options={{ title: 'Kết quả gợi ý' }} />
               <Stack.Screen name="favorites" options={{ title: 'Trạm sạc yêu thích' }} />
+              <Stack.Screen name="help/index" options={{ title: 'Trung tâm trợ giúp' }} />
+              <Stack.Screen name="help/category/[category]" options={{ title: 'Danh mục trợ giúp' }} />
+              <Stack.Screen name="help/article/[id]" options={{ title: 'Bài hướng dẫn' }} />
               <Stack.Screen name="station-list" options={{ headerShown: false }} />
               <Stack.Screen name="station-map" options={{ title: 'Bản đồ trạm sạc' }} />
               <Stack.Screen name="stations/[id]/feedback" options={({ route }) => ({

@@ -26,6 +26,7 @@ export function ProfileScreen() {
     ['Quản lý xe điện', 'car-sport-outline', VEHICLES_ROUTE],
     ['Hành trình đã lưu', 'trail-sign-outline', '/saved-trips'],
     ['Trạm sạc yêu thích', 'heart-outline', '/favorites'],
+    ['Trung tâm trợ giúp', 'help-circle-outline', '/help/index'],
   ] as const;
   return (
     <DriverScreen fixedHeader tabScreen title="Tài khoản của tôi" description="Quản lý xe, tiện ích và giao diện ứng dụng">

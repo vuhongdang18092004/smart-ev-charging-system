@@ -16,6 +16,7 @@ import { axiosClient } from '@/src/lib/api/axiosClient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { readFavorites } from '../services/favoriteStorage';
 import { useFavorites } from '../hooks/useFavorites';
+import { ContextHelp } from '@/src/features/help/HelpScreens';
 
 export function FavoritesScreen() {
   const { state } = useAuth();
@@ -38,6 +39,7 @@ function Favorites({ userId }: { userId: string }) {
   }});
   return (
     <DriverScreen description="Danh sách đồng bộ theo tài khoản." insetTop={false}>
+      <ContextHelp category="favorite-stations" />
       {!!legacy.data?.length && <BaseButton secondary label="Nhập danh sách cũ từ thiết bị"
         disabled={restoreLegacy.isPending} onPress={()=>restoreLegacy.mutate()} />}
       {restoreLegacy.isError && <ThemedText accessibilityRole="alert">Chưa nhập được toàn bộ danh sách cũ. Bạn có thể thử lại.</ThemedText>}

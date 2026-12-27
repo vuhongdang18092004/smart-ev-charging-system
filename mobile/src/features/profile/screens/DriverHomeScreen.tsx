@@ -18,6 +18,7 @@ import { TRIP_COPY } from '@/src/features/trips/constants/tripCopy';
 import { useTripDraft, useTripDraftAutosave } from '@/src/features/trips/hooks/useTripDraft';
 import { useVehicleStore } from '@/src/store/vehicleStore';
 import { useAuth } from '@/src/providers/AuthProvider';
+import { ContextHelp } from '@/src/features/help/HelpScreens';
 
 export function DriverHomeScreen() {
   const { state } = useAuth();
@@ -61,6 +62,7 @@ function DriverHome({ driverId, name }: { driverId: string; name: string }) {
           action={<BaseButton variant="soft" size="sm" icon={vehicles.length ? 'swap-horizontal' : 'add'}
             label={vehicles.length ? 'Chọn xe' : VEHICLE_COPY.add} onPress={() => router.push(VEHICLES_ROUTE)} />} />}
 
+      <ContextHelp category="trip-planning" />
       {trip.status === 'ready'
         ? <TripSetupForm draft={trip.draft} onChange={change} />
         : <DriverResults status={trip.status} retry={retry} />}

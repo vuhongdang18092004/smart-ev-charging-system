@@ -3,6 +3,11 @@
   "main": "expo-router/entry",
   "version": "1.0.0",
   "scripts": {
+    "help:bundle": "node scripts/bundle-help.cjs",
+    "postinstall": "node scripts/bundle-help.cjs",
+    "prestart": "node scripts/bundle-help.cjs",
+    "preandroid": "node scripts/bundle-help.cjs",
+    "preios": "node scripts/bundle-help.cjs",
     "start": "expo start",
     "reset-project": "node ./scripts/reset-project.js",
     "android": "expo start --android",

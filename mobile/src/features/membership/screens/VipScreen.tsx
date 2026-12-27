@@ -11,6 +11,7 @@ import { DriverCard, DriverScreen } from '@/src/components/layout/DriverScreen';
 import { QUERY } from '../constants';
 import { useMembership, useVipPlan } from '../hooks';
 import { membershipService, paymentError } from '../service';
+import { ContextHelp } from '@/src/features/help/HelpScreens';
 
 export function VipScreen() {
   const router = useRouter();
@@ -42,6 +43,7 @@ export function VipScreen() {
   }
 
   return <DriverScreen insetTop={false}>
+    <ContextHelp category="payment" />
     {!member.data || !plan.data ? <DriverResults status={member.isError || plan.isError ? 'error' : 'loading'}
       retry={() => { void member.refetch(); void plan.refetch(); }} /> : <>
       <MembershipOverview member={member.data} />

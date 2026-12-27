@@ -1,0 +1,13 @@
+{
+  "articles": [
+    {"id":"trip-form","title":"Nhập thông số hành trình","category":"trip-planning","description":"Chọn xe, địa điểm và mức pin trước khi tìm trạm.","keywords":["điểm bắt đầu","điểm đến","pin","GPS","bán kính"],"path":"trip-planning/form-fields.md","relatedScreens":["/" ]},
+    {"id":"trip-cases","title":"Các trường hợp gợi ý hành trình","category":"trip-planning","description":"Hiểu kết quả theo tầm pin và số lần sạc.","keywords":["đi thẳng","một trạm","nhiều trạm","thiếu pin"],"path":"trip-planning/recommendation-cases.md","relatedScreens":["/trip-suggestion-results"]},
+    {"id":"trip-results","title":"Đọc và chọn kết quả gợi ý","category":"trip-planning","description":"Xem bản đồ, thông tin trạm và xác minh các chặng.","keywords":["bản đồ","điểm dừng","xác minh","chi phí"],"path":"trip-planning/recommendation-results.md","relatedScreens":["/trip-suggestion-results"]},
+    {"id":"payment-process","title":"Thanh toán nâng cấp VIP","category":"payment","description":"Các bước tạo đơn và thanh toán qua PayOS.","keywords":["VIP","PayOS","mã QR","chuyển khoản"],"path":"payment/payment-process.md","relatedScreens":["/vip","/vip-payment"]},
+    {"id":"payment-status","title":"Kiểm tra trạng thái thanh toán","category":"payment","description":"Xem lại đơn và xử lý khi chưa nhận xác nhận.","keywords":["lịch sử thanh toán","hủy đơn","đối soát","thất bại"],"path":"payment/payment-status-and-errors.md","relatedScreens":["/payment-history","/vip-payment"]},
+    {"id":"favorite-stations","title":"Quản lý trạm sạc yêu thích","category":"favorite-stations","description":"Lưu, xem và bỏ lưu trạm theo tài khoản.","keywords":["trái tim","trạm sạc yêu thích","bỏ lưu"],"path":"favorite-stations/favorite-management.md","relatedScreens":["/favorites","/stations/[id]"]},
+    {"id":"saved-trip-list","title":"Lưu và xem danh sách hành trình","category":"saved-trips","description":"Lưu phương án đã xác minh và mở lại từ tài khoản.","keywords":["lưu hành trình","hành trình đã lưu","danh sách"],"path":"saved-trips/save-and-view.md","relatedScreens":["/trip-suggestion-results","/saved-trips"]},
+    {"id":"saved-trip-detail","title":"Xem chi tiết hành trình đã lưu","category":"saved-trips","description":"Đọc lộ trình và mở chi tiết từng trạm theo thứ tự.","keywords":["chi tiết hành trình","lộ trình","trạm dừng"],"path":"saved-trips/trip-details.md","relatedScreens":["/saved-trips/[id]"]},
+    {"id":"saved-trip-actions","title":"Chỉ đường và xóa hành trình","category":"saved-trips","description":"Mở Google Maps theo chặng hoặc xóa một hành trình đã lưu.","keywords":["Google Maps","bắt đầu chuyến đi","xóa hành trình"],"path":"saved-trips/delete-and-navigation.md","relatedScreens":["/saved-trips","/saved-trips/[id]"]}
+  ]
+}

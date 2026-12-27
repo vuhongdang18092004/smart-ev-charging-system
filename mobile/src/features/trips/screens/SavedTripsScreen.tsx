@@ -14,6 +14,7 @@ import { axiosClient } from '@/src/lib/api/axiosClient';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ApiSuccess } from '@/src/types/api';
 import { deleteSavedTrip, savedTripDeleteDialog, withoutSavedTrip } from '../utils/savedTripDeletion';
+import { ContextHelp } from '@/src/features/help/HelpScreens';
 
 type SavedTrip={id:string;origin:string;destination:string;created_at:string};
 const pageSize=20;
@@ -59,6 +60,7 @@ export function SavedTripsScreen() {
       { cancelable: true, onDismiss: () => { confirming.current = false; } });
   }
   return <DriverScreen insetTop={false}>
+    <ContextHelp category="saved-trips" />
     {trips.isPending && <DriverResults status="loading" retry={() => void trips.refetch()} />}
     {trips.isError && <DriverResults status="error" retry={() => void trips.refetch()} />}
     {trips.data?.length===0 && <DriverEmpty icon="navigate-outline" message="Không có hành trình ở trang này." />}

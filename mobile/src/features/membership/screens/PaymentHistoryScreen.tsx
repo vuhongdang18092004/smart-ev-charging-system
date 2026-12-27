@@ -12,6 +12,7 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 import { spacing } from '@/src/constants/theme';
 import { QUERY, formatDate } from '../constants';
 import { membershipService } from '../service';
+import { ContextHelp } from '@/src/features/help/HelpScreens';
 
 export function PaymentHistoryScreen() {
   const router = useRouter();
@@ -22,6 +23,7 @@ export function PaymentHistoryScreen() {
     queryFn: ({ signal }) => membershipService.history(page, signal),
   });
   return <DriverScreen insetTop={false}>
+    <ContextHelp category="payment" />
     {query.isError || !query.data ? <DriverResults status={query.isError ? 'error' : 'loading'} retry={() => void query.refetch()} />
       : <>
         {!query.data.content.length && <DriverEmpty icon="receipt-outline" message="Chưa có giao dịch thanh toán." />}
