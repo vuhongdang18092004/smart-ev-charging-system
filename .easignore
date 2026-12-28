@@ -10,6 +10,7 @@
 !/mobile/components
 !/mobile/constants
 !/mobile/hooks
+!/mobile/scripts
 !/mobile/src
 !/mobile/package.json
 !/mobile/package-lock.json
