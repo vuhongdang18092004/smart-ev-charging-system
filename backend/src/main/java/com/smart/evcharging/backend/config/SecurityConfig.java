@@ -59,6 +59,8 @@ public class SecurityConfig {
                         .requestMatchers(DRIVER_PAYMENTS).hasRole("DRIVER")
                         .requestMatchers(STATION_CHAT).hasRole("DRIVER")
                         .requestMatchers(ADMIN_PAYMENTS).hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/dashboard/admin").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/dashboard/operator").hasRole("OPERATOR")
                         .requestMatchers(HttpMethod.GET, PUBLIC_BLOG).permitAll()
                         .requestMatchers(HttpMethod.POST, BLOG_APPROVE, BLOG_REJECT).hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, BLOG_SUBMIT).hasRole("OPERATOR")

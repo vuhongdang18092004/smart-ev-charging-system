@@ -19,6 +19,7 @@ import {
 import { VIP_COPY, VIP_ROUTES } from "@/constants/vip";
 
 const navigation = [
+  { href: ROUTES.dashboard, label: COPY.dashboard },
   { href: VIP_ROUTES.config, label: VIP_COPY.config },
   { href: VIP_ROUTES.payments, label: VIP_COPY.payments },
   { href: VEHICLE_INFO_ROUTE, label: VEHICLE_INFO_COPY.title },
@@ -37,7 +38,7 @@ export function ManagementShell({ children, user }: ManagementShellProps) {
     user.role === WEB_ROLE.admin
       ? navigation
       : navigation.filter((item) =>
-          [ROUTES.stations, ROUTES.brands, VEHICLE_INFO_ROUTE, BLOG_ROUTE].some(
+          [ROUTES.dashboard, ROUTES.stations, ROUTES.brands, VEHICLE_INFO_ROUTE, BLOG_ROUTE].some(
             (href) => href === item.href,
           ),
         );

@@ -3,6 +3,7 @@ export const COPY = {
   app: "ChargeOps",
   subtitle: "Quản lý mạng lưới sạc",
   overview: "Vận hành",
+  dashboard: "Dashboard",
   stations: "Trạm sạc",
   brands: "Thương hiệu",
   connectorTypes: "Loại đầu sạc",
@@ -180,6 +181,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
 };
 
 export const ROUTES = {
+  dashboard: "/dashboard",
   stations: "/stations",
   brands: "/brands",
   connectorTypes: "/connector-types",

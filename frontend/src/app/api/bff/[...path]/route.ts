@@ -15,7 +15,7 @@ const blogPost = `blog-posts/${uuid}`;
 const station = `stations/${uuid}`;
 const knownRoutes: Record<string, RegExp> = {
   GET: new RegExp(
-    `^(?:brands|connector-types|operators(?:/me|/${uuid}/allowed-brands)?|stations|${station}(?:/(?:reviews|reports))?|reviews/${uuid}|station-reports/${uuid}|vehicles-infor(?:/${uuid})?|blog-posts|${blogPost}|admin/(?:membership/config|payments))$`,
+    `^(?:dashboard/(?:admin|operator)|brands|connector-types|operators(?:/me|/${uuid}/allowed-brands)?|stations|${station}(?:/(?:reviews|reports))?|reviews/${uuid}|station-reports/${uuid}|vehicles-infor(?:/${uuid})?|blog-posts|${blogPost}|admin/(?:membership/config|payments))$`,
     "i",
   ),
   POST: new RegExp(
@@ -41,7 +41,8 @@ async function proxy(
   if (method !== "GET" && !allowedOrigin(request))
     return failure(403, "error.invalid-origin");
   const path = (await params).path.join("/");
-  const vipAdminRoute = /^admin\/(?:membership\/config|payments)$/i.test(path);
+  const adminOnlyRoute = /^(?:admin\/(?:membership\/config|payments)|dashboard\/admin)$/i.test(path);
+  const operatorOnlyRoute = /^dashboard\/operator$/i.test(path);
   if (!knownRoutes[method]?.test(path)) return failure(404, "error.not-found");
 
   const { access } = await webCookies();
@@ -53,7 +54,9 @@ async function proxy(
         ? failure(identity.status, "error.invalid-session")
         : failure(502, "error.auth-unavailable");
     }
-    if (vipAdminRoute && identity.user.role !== "admin")
+    if (adminOnlyRoute && identity.user.role !== "admin")
+      return failure(403, "error.forbidden");
+    if (operatorOnlyRoute && identity.user.role !== "operator")
       return failure(403, "error.forbidden");
     const init: RequestInit = {
       method,
